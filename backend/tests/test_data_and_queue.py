@@ -57,7 +57,7 @@ def test_stale_price_must_be_checked_before_sending(env):
     pub_id = _browser(client, enqueue=True, group_name="G")["publication_id"]
     with Session() as db:
         product = db.get(Publication, pub_id).product
-        product.captured_at = datetime.now(timezone.utc) - timedelta(hours=7); db.commit()
+        product.captured_at = datetime.now(timezone.utc) - timedelta(minutes=20); db.commit()
     stale = client.post(f"/api/publications/{pub_id}/claim")
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "stale_price"
     # Relida no navegador com o mesmo preço: pode enviar.

@@ -25,9 +25,9 @@ LINE_VARIABLES = {
 }
 # Variáveis opcionais: viram texto vazio quando não há dado, sem apagar a linha.
 INLINE_VARIABLES = {
-    "condicao": 'Condição do preço com espaço antes, por exemplo " no Pix". Promoção com saldo no Mercado Pago '
-                'já explica o preço de quem não tem saldo: " com saldo no Mercado Pago (sem saldo: R$ 33,14)"',
-    "preco_sem_mp": 'Preço para quem não tem saldo no Mercado Pago (vazio quando a promoção não depende disso)',
+    "condicao": 'Condição do preço com espaço antes, por exemplo " no Pix". Promoção do Mercado Pago já mostra '
+                'o preço no Pix e no cartão: " com conta no Mercado Pago (Pix ou cartão: R$ 33,14)"',
+    "preco_sem_mp": 'Preço no Pix ou no cartão quando a promoção é só do Mercado Pago (vazio nos outros casos)',
     "desconto": 'Desconto com espaço antes, por exemplo " (44% OFF)"',
     "desconto_pct": 'Só o número do desconto, por exemplo "44"',
 }
@@ -61,11 +61,11 @@ def _values(product: Product) -> dict[str, str]:
     discount = discount_percent(price, original)
     note = (getattr(product, "price_note", "") or "").strip()
     regular = getattr(product, "regular_price", None)
-    # Promoção só com saldo no Mercado Pago: nem todo mundo tem, então a mensagem diz o preço sem saldo.
+    # Promoção só do Mercado Pago: nem todo mundo tem conta, então a mensagem mostra o preço no Pix e no cartão.
     without_mp = _money(regular) if is_mercado_pago(note) and regular and price is not None and regular > price else ""
     condition = f" {note}" if note and price is not None else ""
-    if without_mp:
-        condition += f" (sem saldo: R$ {without_mp})"
+    if is_mercado_pago(note) and price is not None:
+        condition = " com conta no Mercado Pago" + (f" (Pix ou cartão: R$ {without_mp})" if without_mp else "")
     return {
         "titulo": (product.title or "").strip(),
         "preco_de": _money(original) if discount is not None else "",

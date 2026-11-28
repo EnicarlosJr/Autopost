@@ -162,6 +162,25 @@ def save_mp_help(data: MpHelp, db: Session = Depends(get_db), user: User = Depen
     db.commit()
     return get_mp_help(db, user)
 
+@router.get("/products")
+def list_products(db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Todos os produtos usados nas suas listas, cada um uma vez, com as listas e os itens que usam."""
+    return service.shared_products(db, user.id)
+
+@router.post("/products/{product_id}/replace")
+def replace_product(product_id: int, data: OptionWrite, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Troca um produto por outro em todas as suas listas de uma vez (mesma quantidade e nome da opção)."""
+    options = service.owner_options(db, user.id, product_id)
+    if not options:
+        raise HTTPException(404, "Produto não está nas suas listas")
+    new = _resolve_product(db, data)
+    if new.id == product_id:
+        return {"replaced": 0, "product_id": new.id}
+    for option in options:
+        option.product_id, option.last_error, option.refresh_claimed_at = new.id, "", None
+    db.commit()
+    return {"replaced": len(options), "product_id": new.id}
+
 @router.get("/{list_id}")
 def get_list(list_id: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
     return service.list_detail(db, _list(db, user, list_id))
@@ -225,28 +244,38 @@ def delete_item(item_id: int, db: Session = Depends(get_db), user: User = Depend
     db.delete(item); db.commit()
     return service.list_detail(db, school_list)
 
+def _resolve_product(db: Session, data: OptionWrite) -> Product:
+    """O produto da opção: um já cadastrado, o mesmo link, o mesmo produto de catálogo (/p/MLB…) ou um novo."""
+    if data.product_id is not None:
+        product = db.get(Product, data.product_id)
+        if product is None:
+            raise HTTPException(404, "Produto não encontrado")
+        return product
+    if data.url is None:
+        raise HTTPException(422, "Cole o link do produto ou escolha um produto cadastrado.")
+    original = normalize_product_url(str(data.url))
+    product = db.scalar(select(Product).where(Product.original_url == original))
+    catalog = service.catalog_id(original)
+    if product is None and catalog:
+        # Mesmo produto de catálogo com outro link: reaproveita (uma leitura atualiza todas as listas).
+        product = db.scalar(select(Product).where(Product.original_url.ilike(f"%/p/{catalog}"))
+                            .order_by(Product.captured_at.desc().nullslast(), Product.id).limit(1))
+    if product is None:
+        # "pending" (e não "awaiting_browser"): a leitura pela extensão completa os dados sem gerar
+        # publicação automática; produto de lista escolar só vira oferta quando você quiser.
+        product = Product(original_url=original, affiliate_url=original, marketplace=marketplace_of(original), notes="", status="pending")
+        if needs_browser(original):
+            add_note(product, BROWSER_NOTICE)
+        db.add(product); db.flush()
+    return product
+
 @router.put("/items/{item_id}/options/{slot}")
 def set_option(item_id: int, slot: int, data: OptionWrite, db: Session = Depends(get_db), user: User = Depends(require_user)):
     """Define o produto de uma opção. Um link novo vira produto (a extensão completa nome, foto e preço)."""
     if slot not in (0, 1, 2):
         raise HTTPException(422, "Cada item tem no máximo 3 opções.")
     item = _item(db, user, item_id)
-    if data.product_id is not None:
-        product = db.get(Product, data.product_id)
-        if product is None:
-            raise HTTPException(404, "Produto não encontrado")
-    elif data.url is not None:
-        original = normalize_product_url(str(data.url))
-        product = db.scalar(select(Product).where(Product.original_url == original))
-        if product is None:
-            # "pending" (e não "awaiting_browser"): a leitura pela extensão completa os dados sem gerar
-            # publicação automática; produto de lista escolar só vira oferta quando você quiser.
-            product = Product(original_url=original, affiliate_url=original, marketplace=marketplace_of(original), notes="", status="pending")
-            if needs_browser(original):
-                add_note(product, BROWSER_NOTICE)
-            db.add(product); db.flush()
-    else:
-        raise HTTPException(422, "Cole o link do produto ou escolha um produto cadastrado.")
+    product = _resolve_product(db, data)
     service.set_option(db, item, slot, product, data.label, data.buy_qty, data.watch)
     # Produto novo na lista: procura o mesmo produto para as outras opções e um mais barato.
     service.queue_search(db, item, user.id, product.id, reason="nova_opcao")

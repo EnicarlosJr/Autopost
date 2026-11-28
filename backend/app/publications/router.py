@@ -294,7 +294,7 @@ def publication_image(publication_id: int, db: Session = Depends(get_db)):
 def claim_for_sending(publication_id: int, db: Session = Depends(get_db)):
     """Reserva a publicação para envio. Só um cliente consegue reservar (evita envio duplo).
 
-    Se o preço do produto foi lido há mais tempo que PRICE_MAX_AGE_HOURS, responde 409 com
+    Se o preço do produto foi lido há mais tempo que PRICE_CHECK_MINUTES (15 min), responde 409 com
     code "stale_price": quem envia relê o produto no navegador e tenta de novo.
     """
     if release_due(db, "api-claim"):

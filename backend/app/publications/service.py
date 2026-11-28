@@ -78,21 +78,20 @@ def repost_window_hours() -> float:
     except ValueError:
         return 24.0
 
-def price_max_age_hours() -> float:
+def price_check_minutes() -> float:
+    """Leitura de preço mais velha que isto é refeita antes do envio. O padrão (15 min) só evita reler
+    o mesmo produto a cada grupo de uma rodada; na prática, todo envio sai com o preço conferido."""
     try:
-        return max(0.0, float(os.getenv("PRICE_MAX_AGE_HOURS", "6")))
+        return max(0.0, float(os.getenv("PRICE_CHECK_MINUTES", "15")))
     except ValueError:
-        return 6.0
+        return 15.0
 
 def price_needs_check(product: Product) -> bool:
     """Preço lido pelo navegador há mais tempo que o limite: reler antes de enviar."""
-    hours = price_max_age_hours()
-    if not hours:
-        return False
     if product.data_source != "browser" and not needs_browser(product.original_url):
         return False
     captured = as_utc(product.captured_at)
-    return captured is None or captured < now() - timedelta(hours=hours)
+    return captured is None or captured < now() - timedelta(minutes=price_check_minutes())
 
 def conflict_reason(db: Session, product_id: int, group_name: str, exclude_id: int | None = None) -> tuple[str, str] | None:
     """Retorna (tipo, mensagem) quando não pode existir outra publicação deste produto neste grupo.

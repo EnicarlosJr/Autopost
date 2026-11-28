@@ -55,6 +55,21 @@ Regras que valem sempre:
 
 Automatizar o WhatsApp Web não é um uso previsto pelo WhatsApp e pode levar a restrições no número. Prefira um número dedicado e intervalos generosos.
 
+## Ofertas do dia (radar diário)
+
+Menu **Encontrar > Ofertas do dia**. Em vez de buscar nicho por nicho na véspera, o **radar** roda sozinho:
+
+1. **Ajustar radar:** ligue "Rodar todo dia sozinho", escolha a hora (ex.: 05:00), as fontes (busca pelas palavras do nicho e/ou área de ofertas do ML nas categorias do nicho), a confiabilidade e os nichos (nenhum marcado = todos). **Rodar agora** põe as buscas na fila na hora.
+2. **No horário,** com o Chrome do Autopost aberto (o computador robô), a extensão roda as buscas de todos os nichos, uma de cada vez, no mesmo ritmo das buscas da campanha. A tela se atualiza sozinha enquanto o radar roda.
+3. **De manhã,** a tela mostra uma oferta por produto (os parecidos ficam juntos), das que mais valem a pena para as que menos, com o **termômetro de preço**:
+   - **Menor preço em 30 dias**, **Abaixo da média** (5% ou mais), **Preço normal** ou **Desconto de vitrine** (o "De" do anúncio é bem maior que qualquer preço visto em 30 dias: o desconto não é real). Com o "De" inflado, mesmo um preço bom ganha o aviso e perde posições.
+   - Uma régua com o menor, a média e o maior preço dos últimos 30 dias e o preço de hoje marcado.
+   - O que mudou: **Baixou X% desde ontem**, **Baixou X% na semana**, **Subiu**, **Novidade no radar**.
+   - O histórico vem das leituras do próprio radar (o Mercado Livre não mostra histórico). Nos 3 primeiros dias aparece **Histórico curto** e a ordem usa a nota da oferta e o que mudou.
+4. Filtre por **Boas de verdade**, **Baixaram**, **Novidades**, nicho ou título, selecione e use **Adicionar a uma campanha** (uma existente ou uma nova, criada como rascunho).
+
+As buscas do radar não pertencem a nenhuma campanha e não pulam produtos já anunciados (para o histórico de preço continuar se formando).
+
 ## Buscas automáticas (Mercado Livre)
 
 Em **Buscas**, crie buscas salvas para o seu nicho: termos (um por linha), palavras proibidas no título, faixa de preço, desconto mínimo, nota mínima, frete grátis, frequência e grupo de destino.

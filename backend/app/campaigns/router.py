@@ -417,6 +417,10 @@ def _search(db: Session, search_id: int, user: User) -> CampaignSearch:
     s = db.get(CampaignSearch, search_id)
     if s is None:
         raise HTTPException(404, "Busca não encontrada")
+    if s.campaign_id is None:            # busca do radar diário: vale o dono
+        if s.owner_id != user.id:
+            raise HTTPException(404, "Busca não encontrada")
+        return s
     _get(db, s.campaign_id, user)
     return s
 
@@ -444,7 +448,7 @@ def create_search(campaign_id: int, data: SearchCreate, db: Session = Depends(ge
     filters = _with_offers_start(db, user, data.filters)
     if not keywords and not ids and data.filters.source != "offers":
         raise HTTPException(422, "Informe pelo menos uma palavra-chave ou uma categoria.")
-    s = CampaignSearch(campaign_id=c.id, niche_id=niche.id if niche else None, niche_name=niche.name if niche else "",
+    s = CampaignSearch(campaign_id=c.id, owner_id=c.owner_id or user.id, niche_id=niche.id if niche else None, niche_name=niche.name if niche else "",
                        categories=json.dumps([{"id": x.id, "include_children": x.include_children, "name": known[x.id].name,
                                                "path": known[x.id].path_names} for x in data.categories], ensure_ascii=False),
                        keywords=json.dumps(keywords, ensure_ascii=False),
@@ -473,10 +477,20 @@ def create_searches_by_niche(campaign_id: int, data: NicheSearches, db: Session 
     c = _get(db, campaign_id, user)
     if c.status == "cancelled":
         raise HTTPException(409, "Campanha cancelada. Duplique a campanha para buscar de novo.")
-    niches = {n.id: n for n in db.scalars(select(Niche).where(Niche.id.in_(data.niche_ids), Niche.owner_id == user.id))}
-    base = _with_offers_start(db, user, data.filters)     # todos os nichos do mesmo clique começam na mesma página
+    created, skipped = niche_searches(db, user, data.niche_ids, data.filters, campaign_id=c.id)
+    db.commit()
+    for s in created:
+        db.refresh(s)
+    return {"searches": [_search_read(s) for s in created], "skipped": skipped}
+
+
+def niche_searches(db: Session, user: User, niche_ids: list[int], filters_in: "SearchFilters", *, campaign_id: int | None,
+                   radar_date=None) -> tuple[list[CampaignSearch], list[str]]:
+    """Cria as buscas (na fila da extensão) de cada nicho, para uma campanha ou para o radar diário."""
+    niches = {n.id: n for n in db.scalars(select(Niche).where(Niche.id.in_(niche_ids), Niche.owner_id == user.id))}
+    base = _with_offers_start(db, user, filters_in)     # todos os nichos do mesmo clique começam na mesma página
     created, skipped = [], []
-    for nid in dict.fromkeys(data.niche_ids):
+    for nid in dict.fromkeys(niche_ids):
         n = niches.get(nid)
         if n is None:
             continue
@@ -495,15 +509,13 @@ def create_searches_by_niche(campaign_id: int, data: NicheSearches, db: Session 
         # Nas ofertas as palavras só filtram o título: uma busca por nicho, com todas as palavras.
         size = (len(keywords) or 1) if filters.source == "offers" else search_service.MAX_TERMS
         for chunk in ([keywords[i:i + size] for i in range(0, len(keywords), size)] or [[]]):
-            s = CampaignSearch(campaign_id=c.id, niche_id=n.id, niche_name=n.name, categories=categories,
-                               keywords=json.dumps(chunk, ensure_ascii=False),
+            s = CampaignSearch(campaign_id=campaign_id, owner_id=user.id, radar_date=radar_date, niche_id=n.id, niche_name=n.name,
+                               categories=categories, keywords=json.dumps(chunk, ensure_ascii=False),
                                exclude_keywords=json.dumps(clean_list(jload(n.exclude_keywords)), ensure_ascii=False),
                                filters=filters.model_dump_json(), status="queued")
             db.add(s); created.append(s)
-    db.commit()
-    for s in created:
-        db.refresh(s)
-    return {"searches": [_search_read(s) for s in created], "skipped": skipped}
+    db.flush()
+    return created, skipped
 
 
 class SearchIds(BaseModel):
@@ -531,7 +543,7 @@ def repeat_search(campaign_id: int, search_id: int, db: Session = Depends(get_db
     old = _search(db, search_id, user)
     if old.campaign_id != campaign_id:
         raise HTTPException(404, "Busca não encontrada")
-    s = CampaignSearch(campaign_id=old.campaign_id, niche_id=old.niche_id, niche_name=old.niche_name, categories=old.categories,
+    s = CampaignSearch(campaign_id=old.campaign_id, owner_id=old.owner_id or user.id, radar_date=old.radar_date, niche_id=old.niche_id, niche_name=old.niche_name, categories=old.categories,
                        keywords=old.keywords, exclude_keywords=old.exclude_keywords, filters=old.filters, status="queued")
     db.add(s); db.commit(); db.refresh(s)
     return _search_read(s)
@@ -672,6 +684,8 @@ searches_router = APIRouter(prefix="/api/campaign-searches", tags=["campaigns"])
 
 @searches_router.get("/due")
 def due_campaign_search(db: Session = Depends(get_db), user: User = Depends(require_user)):
+    from app.radar.service import ensure_today
+    ensure_today(db, user)              # no horário do radar diário, as buscas dos nichos entram na fila
     s = search_service.next_due(db, user.id)
     if s is None:
         return None

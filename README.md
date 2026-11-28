@@ -44,7 +44,7 @@ Depois de atualizar os arquivos da extensão, clique em **Recarregar** no cartã
 2. **Mercado Livre:** a loja bloqueia acessos do servidor, então esses produtos ficam como "Aguardando navegador" e a extensão lê nome, imagem, preço, preço anterior e a condição ("no Pix") pelo seu navegador. Outras lojas são extraídas pelo servidor.
 3. **Fila:** abas Aguardando aprovação, Prontas, Agendadas, Falhas, Enviadas e Canceladas. Com "Exigir aprovação" desligado, as publicações já entram em Prontas.
 4. **Enviar:** em Prontas, **Enviar agora**, **Enviar fila agora** ou ligue o **Envio automático**, que envia mesmo com o painel fechado (precisa do Chrome aberto com o WhatsApp Web). A mensagem vai só como texto, sem foto, colada na conversa como um Ctrl+V. Assim o WhatsApp aplica a formatação do modelo (`*negrito*`, `_itálico_`, `~riscado~`) e monta a prévia do link sozinho.
-5. **Preço conferido:** se o preço foi lido há mais de `PRICE_MAX_AGE_HOURS` (padrão 6 h), a extensão relê a loja antes de enviar. Mensagens no texto padrão recebem o preço novo; mensagens editadas à mão vão para Falhas com o aviso de que o preço mudou.
+5. **Preço conferido em todo envio:** antes de enviar, a extensão relê o produto na loja se a última leitura tiver mais de `PRICE_CHECK_MINUTES` (padrão 15 min, só para não reler o mesmo produto a cada grupo de uma rodada). Produto esgotado ou pausado vai para Falhas, com o motivo, em vez de sair. Mensagens no texto padrão recebem o preço novo; mensagens editadas à mão vão para Falhas com o aviso de que o preço mudou.
 
 Regras que valem sempre:
 
@@ -54,6 +54,21 @@ Regras que valem sempre:
 - Preços lidos pelo navegador nunca são apagados por um reprocessamento no servidor.
 
 Automatizar o WhatsApp Web não é um uso previsto pelo WhatsApp e pode levar a restrições no número. Prefira um número dedicado e intervalos generosos.
+
+## Ofertas do dia (radar diário)
+
+Menu **Encontrar > Ofertas do dia**. Em vez de buscar nicho por nicho na véspera, o **radar** roda sozinho:
+
+1. **Ajustar radar:** ligue "Rodar todo dia sozinho", escolha a hora (ex.: 05:00), as fontes (busca pelas palavras do nicho e/ou área de ofertas do ML nas categorias do nicho), a confiabilidade e os nichos (nenhum marcado = todos). **Rodar agora** põe as buscas na fila na hora.
+2. **No horário,** com o Chrome do Autopost aberto (o computador robô), a extensão roda as buscas de todos os nichos, uma de cada vez, no mesmo ritmo das buscas da campanha. A tela se atualiza sozinha enquanto o radar roda.
+3. **De manhã,** a tela mostra uma oferta por produto (os parecidos ficam juntos), das que mais valem a pena para as que menos, com o **termômetro de preço**:
+   - **Menor preço em 30 dias**, **Abaixo da média** (5% ou mais), **Preço normal** ou **Desconto de vitrine** (o "De" do anúncio é bem maior que qualquer preço visto em 30 dias: o desconto não é real). Com o "De" inflado, mesmo um preço bom ganha o aviso e perde posições.
+   - Uma régua com o menor, a média e o maior preço dos últimos 30 dias e o preço de hoje marcado.
+   - O que mudou: **Baixou X% desde ontem**, **Baixou X% na semana**, **Subiu**, **Novidade no radar**.
+   - O histórico vem das leituras do próprio radar (o Mercado Livre não mostra histórico). Nos 3 primeiros dias aparece **Histórico curto** e a ordem usa a nota da oferta e o que mudou.
+4. Filtre por **Boas de verdade**, **Baixaram**, **Novidades**, nicho ou título, selecione e use **Adicionar a uma campanha** (uma existente ou uma nova, criada como rascunho).
+
+As buscas do radar não pertencem a nenhuma campanha e não pulam produtos já anunciados (para o histórico de preço continuar se formando).
 
 ## Buscas automáticas (Mercado Livre)
 
@@ -145,6 +160,7 @@ Menu **Publicar > Listas escolares**. Cada lista é a lista de material de uma s
 4. **Conferência automática**: com o Chrome aberto, a extensão relê um produto por vez (no máximo um a cada 2 min, quando não há envio nem busca) sempre que o preço tiver mais de 12 h (ajustável por lista). Só lê a página e confere se o meli.la ainda abre o produto; não gera link. **Atualizar todos os preços** faz a leitura de todos na hora.
    - **Nada sai da lista sozinho.** Se a leitura falha, o último preço continua e a próxima tentativa espera 2 h. Se o Mercado Livre diz que acabou ou pausou, a opção fica marcada "Indisponível no ML", sai da página dos pais até voltar (o item continua) e o Autopost busca um substituto.
    - **Pix e Mercado Pago:** o ML destaca o preço no Pix ("R$ 4.435 no Pix, ou R$ 4.580 em 10x sem juros"). O Autopost guarda os dois: a página dos pais soma o **preço no cartão** e mostra o desconto em verde ("R$ 4.435 no Pix"), para o carrinho nunca ficar mais caro que a página. Condições vistas perto do preço (Pix, Mercado Pago, cupom, Meli+) aparecem no painel. Na página dos pais, quando alguma opção tem promoção só com saldo no Mercado Pago, aparece a pergunta **"Você tem conta no Mercado Pago?"**: quem tem vê o preço do Mercado Pago; quem não tem vê o preço no Pix (promoção no Pix vale para todos) ou o normal, e um convite **"Quero ajuda pelo WhatsApp"** que abre o WhatsApp da pessoa com uma mensagem pronta para o seu número (configure em Listas escolares > **Ajuda com o Mercado Pago**: número com DDD e mensagem, com `{escola}` e `{serie}`; sem número, o convite não aparece). A resposta fica guardada no navegador e dá para trocar a qualquer momento. O mesmo vale para o desconto "com saldo no Mercado Pago" ("R$ 26,51 com saldo no Mercado Pago, ou R$ 33,14 em outros meios"): as buscas e as Ofertas do dia guardam os dois preços e a oferta sai com a condição ("com saldo no Mercado Pago"), nunca como preço para todos. Na mensagem, a condição explica o preço de quem não tem saldo: "Por R$ 26,51 com saldo no Mercado Pago (sem saldo: R$ 33,14)". Nos resultados da busca da campanha e nas sugestões das listas, um aviso amarelo diz "Promoção só com saldo no Mercado Pago" com o preço sem saldo.
+   - **Produtos das listas** (botão no topo de Listas escolares): cada produto aparece uma vez, mesmo usado em várias listas, com os preços (Pix, cartão, Mercado Pago), a última leitura e onde é usado. **Atualizar todos os preços** (ou só os desatualizados, com mais de 3 h) atualiza todas as listas de uma vez; **Trocar em todas as listas** troca um produto por outro em todas as opções que o usam. Ao preencher uma opção, **Usar de outra lista** reaproveita um produto já cadastrado, e um link diferente do mesmo produto de catálogo (`/p/MLB…`) também reaproveita o cadastro: uma leitura vale para todas as listas.
 5. **Link de afiliado**: ao salvar um link ou usar uma sugestão, o painel lê o produto e já gera o meli.la (um clique seu). Opções sem link ou com link que não abriu na última conferência aparecem no aviso da lista; **Gerar links que faltam** gera todos em lote. Na página dos pais, opção sem link (ou com link quebrado) usa o link comum, sem comissão, para nunca levar a uma página com erro.
 6. **Baixar página de orçamento**: um arquivo `.html` único (sem dependências) para publicar no seu site ou landing. Os pais escolhem a opção de cada item, ajustam a quantidade, marcam o que já têm ("Já tenho"), veem o total e abrem cada item no Mercado Livre (o ML não deixa encher o carrinho de uma vez; cada item tem o botão "Pus no carrinho"). A página mostra o horário da conferência mais antiga e o aviso #publi do seu perfil. Gere de novo depois de atualizar os preços.
 

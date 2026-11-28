@@ -1,6 +1,6 @@
 """Campanhas de divulgação: segmentação dos produtos, grupos de destino, distribuição e ritmo dos envios."""
-from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from datetime import date, datetime, timezone
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database.session import Base
 
@@ -66,7 +66,10 @@ class CampaignSearch(Base):
     """Uma busca de produtos feita dentro de uma campanha (histórico com parâmetros e resultados)."""
     __tablename__ = "campaign_searches"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    campaign_id: Mapped[int] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    # Vazio nas buscas do radar diário (não pertencem a nenhuma campanha).
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True, nullable=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    radar_date: Mapped[date | None] = mapped_column(Date, nullable=True)        # dia do radar que criou a busca
     niche_id: Mapped[int | None] = mapped_column(ForeignKey("niches.id", ondelete="SET NULL"), nullable=True)
     niche_name: Mapped[str] = mapped_column(String(120), default="")
     categories: Mapped[str] = mapped_column(Text, default="[]")
@@ -106,4 +109,17 @@ class GroupSet(Base):
     name: Mapped[str] = mapped_column(String(80))
     groups: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class RadarSettings(Base):
+    """Radar diário do perfil: a extensão roda as buscas dos nichos sozinha, no horário escolhido."""
+    __tablename__ = "radar_settings"
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    start_hour: Mapped[int] = mapped_column(Integer, default=5)               # a partir de que hora (Brasília)
+    niche_ids: Mapped[str] = mapped_column(Text, default="[]")               # vazio = todos os nichos
+    sources: Mapped[str] = mapped_column(Text, default='["search", "offers"]')
+    trust: Mapped[str] = mapped_column(String(10), default="basic")          # off | basic | high
+    last_run_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

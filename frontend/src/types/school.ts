@@ -20,6 +20,9 @@ export type SchoolSearch = {
   reasons: Record<string, number>; slots: Record<string, SchoolSuggestion[]>; cheaper: SchoolSuggestion[];
 };
 
+export type SharedProductUse = {list_id: number; school: string; grade: string; year: number; item_id: number; item_name: string; slot: number; label: string};
+export type SharedProduct = Omit<SchoolOption, 'slot' | 'label' | 'buy_qty' | 'watch'> & {uses: SharedProductUse[]; errors: string[]};
+
 export type SchoolItem = {id: number; section: SchoolSection; name: string; requested: string; color: string; position: number; options: SchoolOption[]; search: SchoolSearch | null};
 
 export type SchoolTotals = Record<string, {min: number; max: number; items: number; priced: number}>;

@@ -246,6 +246,43 @@ def finish_refresh(db: Session, product_id: int, error: str = "", link_ok: bool 
     db.commit()
 
 
+# ---------------------------------------------------------------- produtos compartilhados
+
+def owner_options(db: Session, owner_id: int, product_id: int) -> list[SchoolListOption]:
+    return list(db.scalars(select(SchoolListOption).join(SchoolListItem, SchoolListItem.id == SchoolListOption.item_id)
+                           .join(SchoolList, SchoolList.id == SchoolListItem.list_id)
+                           .where(SchoolList.owner_id == owner_id, SchoolListOption.product_id == product_id)))
+
+
+def shared_products(db: Session, owner_id: int) -> list[dict]:
+    """Cada produto das listas uma vez só: preços, última leitura e onde é usado.
+    Uma leitura atualiza todas as listas que usam o produto."""
+    rows = db.execute(select(SchoolListOption, SchoolListItem, SchoolList, Product)
+                      .join(SchoolListItem, SchoolListItem.id == SchoolListOption.item_id)
+                      .join(SchoolList, SchoolList.id == SchoolListItem.list_id)
+                      .join(Product, Product.id == SchoolListOption.product_id)
+                      .where(SchoolList.owner_id == owner_id)
+                      .order_by(SchoolList.school, SchoolList.grade, SchoolListItem.position, SchoolListOption.slot)).all()
+    out: dict[int, dict] = {}
+    for option, item, school_list, product in rows:
+        entry = out.get(product.id)
+        if entry is None:
+            entry = option_read(option, product)
+            for key in ("slot", "label", "buy_qty", "watch"):
+                entry.pop(key, None)
+            entry["uses"] = []
+            entry["errors"] = []
+            out[product.id] = entry
+        entry["uses"].append({"list_id": school_list.id, "school": school_list.school, "grade": school_list.grade,
+                              "year": school_list.year, "item_id": item.id, "item_name": item.name,
+                              "slot": option.slot, "label": option.label or DEFAULT_LABELS[option.slot]})
+        if option.last_error and option.last_error not in entry["errors"]:
+            entry["errors"].append(option.last_error)
+    # Primeiro o que precisa de atenção: indisponível, com erro, nunca lido e a leitura mais antiga.
+    return sorted(out.values(), key=lambda p: (not p["unavailable"], not p["errors"], p["captured_at"] is not None,
+                                               p["captured_at"] or "", p["title"] or ""))
+
+
 # ---------------------------------------------------------------- busca de equivalentes
 
 def set_option(db: Session, item: SchoolListItem, slot: int, product: Product, label: str = "",
@@ -611,7 +648,7 @@ h1{display:inline;font-size:25px;line-height:1.3;margin:0;letter-spacing:-.015em
 .ask p{margin:0;font-size:14px}.ask .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ask .seg button{min-height:44px;border-radius:12px;border:1px solid var(--line2);background:#fff;font-weight:700;cursor:pointer}
 .ask .seg button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
-.alt{font-size:12px;color:var(--muted)}
+.alt{font-size:12px;color:var(--muted)}.pay2{font-size:12px;font-weight:700;color:var(--ink);background:#EFEDE6;border-radius:6px;padding:1px 6px}
 .invite{border-top:1px dashed #E8C766;padding-top:10px;display:flex;flex-direction:column;gap:8px}.invite p{margin:0;font-size:14px}
 .wa{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;background:#1E8A5A;color:#fff;font-weight:800;text-decoration:none}
 .each{font-size:12px;color:var(--muted)}.pay{font-size:12px;font-weight:700;color:var(--mint);background:var(--mint2);border-radius:6px;padding:1px 6px}.pct{background:var(--coral2);color:var(--coral);border-radius:6px;padding:1px 6px;font-weight:800}
@@ -689,9 +726,9 @@ const hasMpPromo = D.items.some(it => it.options.some(o => o.pay_kind === 'mp'))
 const unit = o => (o.pay_kind === 'pix' || (o.pay_kind === 'mp' && MP === 'yes')) && o.pay_price ? o.pay_price : o.price;
 function payLine(o, qty) {
   if (!o.pay_price) return '';
-  if (o.pay_kind === 'pix') return `<span class="pay">no Pix</span><span class="alt">${brl(o.price * qty)} no cartão</span>`;
-  if (o.pay_kind === 'mp' && MP === 'yes') return `<span class="pay">com conta no Mercado Pago</span><span class="alt">sem conta: ${brl(o.price * qty)}</span>`;
-  if (o.pay_kind === 'mp') return `<span class="alt">com conta no Mercado Pago: ${brl(o.pay_price * qty)}</span>`;
+  if (o.pay_kind === 'pix') return `<span class="pay">no Pix</span><span class="alt">Cartão: ${brl(o.price * qty)}</span>`;
+  if (o.pay_kind === 'mp' && MP === 'yes') return `<span class="pay">com conta no Mercado Pago</span><span class="alt">Pix ou cartão: ${brl(o.price * qty)}</span>`;
+  if (o.pay_kind === 'mp') return `<span class="pay2">Pix ou cartão</span><span class="alt">Com conta no Mercado Pago: ${brl(o.pay_price * qty)}</span>`;
   return `<span class="alt">${brl(o.pay_price * qty)} ${esc(o.pay_note)}</span>`;
 }
 function askCard() {

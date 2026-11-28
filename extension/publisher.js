@@ -21,6 +21,12 @@ async function claim(id) {
       throw new Error(message);
     }
     await api(`/products/${error.detail.product_id}/browser-data`, {method: 'POST', body: data});
+    if (data?.available === false) {
+      // Esgotado ou pausado na hora de enviar: não sai, e o motivo fica em Falhas.
+      const message = 'Produto esgotado ou anúncio pausado no Mercado Livre na hora do envio.';
+      await api(`/publications/${id}/failed`, {method: 'POST', body: {error: message}}).catch(() => {});
+      throw new Error(message);
+    }
     try {
       return await api(`/publications/${id}/claim`, {method: 'POST'});
     } catch (retryError) {

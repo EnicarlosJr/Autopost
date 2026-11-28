@@ -2,14 +2,14 @@
 // A extensão reconfere os preços (no seu Chrome) e a tela gera a página de orçamento para os pais.
 import {useCallback, useEffect, useState} from 'react';
 import {Link, useNavigate, useParams} from 'react-router-dom';
-import {Alert, Box, Button, Card, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, Stack, Switch,
+import {Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, Stack, Switch,
   Tab, Tabs, TextField, Tooltip, Typography} from '@mui/material';
 import {api, apiError} from '../services/api';
 import {captureInBrowser, captureWithAffiliateLink, runSchoolSearch} from '../services/sender';
-import type {SchoolItem, SchoolList, SchoolListSummary, SchoolOption, SchoolSearch, SchoolSection, SchoolSuggestion} from '../types/school';
+import type {SchoolItem, SchoolList, SchoolListSummary, SchoolOption, SchoolSearch, SchoolSection, SchoolSuggestion, SharedProduct} from '../types/school';
 import {Empty, Feedback, Loading} from '../components/Feedback';
 import {Meta, PageHeader, PaymentNote, PriceTag} from '../components/Ui';
-import {useConfirm} from '../components/Bulk';
+import {BulkBar, SelectAll, useConfirm, useSelection} from '../components/Bulk';
 import {DeleteIcon} from '../components/Icons';
 import {tokens} from '../theme';
 
@@ -128,7 +128,8 @@ export function SchoolListsPage() {
   useEffect(() => { load(); }, [load]);
   return <>
     <PageHeader title="Listas escolares" description="A lista de material de cada série, com os produtos que você escolheu para cada item. O Autopost reconfere os preços e gera a página de orçamento para os pais."
-      actions={<><Button variant="outlined" component={Link} to="/school-lists/visitors">Responsáveis</Button>
+      actions={<><Button variant="outlined" component={Link} to="/school-lists/products">Produtos das listas</Button>
+        <Button variant="outlined" component={Link} to="/school-lists/visitors">Responsáveis</Button>
         <Button variant="contained" onClick={() => setOpen(true)}>Nova lista</Button></>}/>
     <Feedback error={error} onRetry={load} onClose={() => setError('')}/>
     <Loading show={loading}/>
@@ -158,7 +159,7 @@ export function SchoolListsPage() {
 
 function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {list: SchoolList; item: SchoolItem; slot: number; option?: SchoolOption;
   onChange: (list: SchoolList) => void; onError: (m: string) => void; onNotice: (m: string) => void}) {
-  const [url, setUrl] = useState(''), [busy, setBusy] = useState(''), [editing, setEditing] = useState(false);
+  const [url, setUrl] = useState(''), [busy, setBusy] = useState(''), [editing, setEditing] = useState(false), [picking, setPicking] = useState(false);
   const run = async (label: string, job: () => Promise<void>) => {
     setBusy(label);
     try { await job(); } catch (e) { onError(apiError(e, 'Não foi possível concluir.')); } finally { setBusy(''); }
@@ -185,10 +186,17 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
     <Typography fontWeight={600} fontSize={13}>{option ? `Trocar opção ${slot + 1}` : `Opção ${slot + 1} (vazia)`}</Typography>
     <TextField size="small" label="Link do anúncio no Mercado Livre" value={url} onChange={e => setUrl(e.target.value)}
       helperText="Prefira a página de catálogo (/p/MLB…): o ML mostra nela a melhor oferta do mesmo produto."/>
-    <Stack direction="row" gap={1}>
+    <Stack direction="row" gap={1} flexWrap="wrap">
       <Button size="small" variant="contained" disabled={!/^https?:\/\//.test(url.trim()) || Boolean(busy)} onClick={save}>{busy || 'Salvar e ler produto'}</Button>
+      <Button size="small" disabled={Boolean(busy)} onClick={() => setPicking(true)}>Usar de outra lista</Button>
       {editing && <Button size="small" onClick={() => setEditing(false)}>Cancelar</Button>}
     </Stack>
+    <SharedProductPicker open={picking} onClose={() => setPicking(false)} onPick={p => run('Salvando…', async () => {
+      setPicking(false);
+      const r = await api.put<SchoolList>(`/school-lists/items/${item.id}/options/${slot}`,
+        {product_id: p.product_id, label: option?.label || '', buy_qty: option?.buy_qty || 1, watch: option?.watch ?? true});
+      onChange(r.data); setEditing(false); onNotice('Produto da outra lista usado aqui. Uma leitura de preço vale para as duas.');
+    })}/>
   </Box>;
   const stale = !option.captured_at;
   return <Box sx={{border: `1px solid ${tokens.line}`, borderRadius: 2, p: 1.5, display: 'grid', gap: 1, alignContent: 'start', bgcolor: '#fff'}}>
@@ -209,7 +217,7 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
         <PriceTag price={option.price} original={option.original_price} note={option.price_note} size="sm"/>
       </Box>
     </Stack>
-    <PaymentNote note={option.price_note} regular={option.regular_price}/>
+    <PaymentNote note={option.price_note} regular={option.regular_price} price={option.price}/>
     {/mercado pago/i.test(option.price_note) && <Typography fontSize={12} color="text.secondary">Na página dos pais, cada um diz se tem conta no Mercado Pago e vê o preço certo.</Typography>}
     {option.price_conditions && <Typography fontSize={12} color="text.secondary">Condições vistas no ML: {option.price_conditions}</Typography>}
     <Meta items={[option.store, ago(option.captured_at), option.price != null && option.buy_qty > 1 && `${option.buy_qty} × = ${brl((option.regular_price && option.regular_price > option.price ? option.regular_price : option.price) * option.buy_qty)}`]}/>
@@ -262,7 +270,7 @@ function SuggestionRow({s, action, busy, onUse, onDismiss}: {s: SchoolSuggestion
     </Stack>
     <Stack direction="row" gap={1} alignItems="center" justifyContent="flex-end">
       <Box textAlign="right" maxWidth={240}><PriceTag price={s.price} original={s.original_price} note={s.price_note} size="sm"/>
-        <PaymentNote note={s.price_note} regular={s.regular_price}/></Box>
+        <PaymentNote note={s.price_note} regular={s.regular_price} price={s.price}/></Box>
       <Button size="small" variant="contained" disabled={busy} onClick={onUse}>{action}</Button>
       <Button size="small" component="a" href={s.link} target="_blank" rel="noopener">Ver</Button>
       <Button size="small" color="inherit" disabled={busy} onClick={onDismiss}>Descartar</Button>
@@ -591,5 +599,149 @@ export function SchoolListEditor() {
     <EditListDialog list={list} open={editOpen} onClose={() => setEditOpen(false)} onChange={apply} onError={setError}
       onDelete={() => { setEditOpen(false); removeList(); }}/>
     {confirm.dialog}
+  </>;
+}
+
+
+// ------------------------------------------------------------------ produtos das listas (todos juntos)
+
+function useSharedProducts() {
+  const [products, setProducts] = useState<SharedProduct[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setProducts((await api.get<SharedProduct[]>('/school-lists/products')).data); setError(''); }
+    catch (e) { setError(apiError(e, 'Não foi possível carregar os produtos.')); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  return {products, loading, error, setError, load};
+}
+
+const usesText = (p: SharedProduct) => p.uses.map(u => `${u.school || 'escola'} ${u.grade}: ${u.item_name}`).join(' · ');
+
+/** Escolhe um produto já usado em outra lista (o mesmo cadastro: uma leitura vale para todas). */
+function SharedProductPicker({open, onClose, onPick}: {open: boolean; onClose: () => void; onPick: (p: SharedProduct) => void}) {
+  const [all, setAll] = useState<SharedProduct[]>([]), [q, setQ] = useState('');
+  useEffect(() => { if (open) api.get<SharedProduct[]>('/school-lists/products').then(r => setAll(r.data)).catch(() => setAll([])); }, [open]);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = all.filter(p => words.every(w => `${p.title} ${usesText(p)}`.toLowerCase().includes(w))).slice(0, 50);
+  return <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <DialogTitle>Usar produto de outra lista</DialogTitle>
+    <DialogContent>
+      <TextField fullWidth size="small" autoFocus placeholder="Buscar pelo nome do produto ou do item" value={q} onChange={e => setQ(e.target.value)} sx={{my: 1}}/>
+      {!shown.length && <Typography color="text.secondary" fontSize={14}>Nenhum produto encontrado.</Typography>}
+      <Stack gap={1}>{shown.map(p => <Stack key={p.product_id} direction="row" gap={1.25} alignItems="center"
+        sx={{p: 1, border: `1px solid ${tokens.line}`, borderRadius: 1.5, cursor: 'pointer', '&:hover': {borderColor: tokens.ink}}} onClick={() => onPick(p)}>
+        {p.image_url ? <Box component="img" src={p.image_url} alt="" sx={{width: 44, height: 44, objectFit: 'contain', flexShrink: 0}}/> : <Box sx={{width: 44, height: 44, bgcolor: tokens.paper, flexShrink: 0}}/>}
+        <Box minWidth={0} flex={1}>
+          <Typography fontSize={14} fontWeight={600} noWrap>{p.title || p.original_url}</Typography>
+          <Typography fontSize={12} color="text.secondary" noWrap>{usesText(p)}</Typography>
+        </Box>
+        <Typography fontWeight={700} fontSize={14}>{p.price != null ? brl(p.price) : 'sem preço'}</Typography>
+      </Stack>)}</Stack>
+    </DialogContent>
+    <DialogActions><Button onClick={onClose}>Cancelar</Button></DialogActions>
+  </Dialog>;
+}
+
+function ReplaceDialog({product, onClose, onDone}: {product: SharedProduct | null; onClose: () => void; onDone: (m: string) => void}) {
+  const [url, setUrl] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => { setUrl(''); setError(''); }, [product]);
+  const save = async () => {
+    if (!product) return;
+    setBusy(true); setError('');
+    try {
+      const r = await api.post<{replaced: number; product_id: number}>(`/school-lists/products/${product.product_id}/replace`, {url: url.trim()});
+      const lists = (await api.get<SharedProduct[]>('/school-lists/products')).data;
+      const fresh = lists.find(p => p.product_id === r.data.product_id);
+      const warning = fresh ? await readWithLink({...fresh, slot: 0, label: '', buy_qty: 1, watch: true}).catch(e => apiError(e, 'erro na leitura')) : '';
+      onDone(`Produto trocado em ${r.data.replaced} opção(ões).${warning ? ' ' + warning : ''}`);
+    } catch (e) { setError(apiError(e, 'Não foi possível trocar.')); }
+    finally { setBusy(false); }
+  };
+  return <Dialog open={Boolean(product)} onClose={onClose} maxWidth="sm" fullWidth>
+    <DialogTitle>Trocar em todas as listas</DialogTitle>
+    <DialogContent>
+      {error && <Alert severity="error" sx={{mb: 1.5}}>{error}</Alert>}
+      <Typography fontSize={14} mb={1.5}>Hoje: <b>{product?.title}</b>, usado em {product?.uses.length} opção(ões): {product ? usesText(product) : ''}.</Typography>
+      <TextField fullWidth size="small" label="Link do novo produto no Mercado Livre" value={url} onChange={e => setUrl(e.target.value)}
+        helperText="A quantidade e o nome de cada opção continuam os mesmos. O novo produto é lido e ganha o link de afiliado."/>
+    </DialogContent>
+    <DialogActions><Button onClick={onClose}>Cancelar</Button>
+      <Button variant="contained" disabled={busy || !/^https?:\/\//.test(url.trim())} onClick={save}>{busy ? 'Trocando…' : 'Trocar em todas'}</Button></DialogActions>
+  </Dialog>;
+}
+
+export function SchoolProductsPage() {
+  const {products, loading, error, setError, load} = useSharedProducts();
+  const [notice, setNotice] = useState(''), [q, setQ] = useState(''), [replacing, setReplacing] = useState<SharedProduct | null>(null);
+  const [progress, setProgress] = useState<{done: number; total: number} | null>(null);
+  const sel = useSelection();
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = products.filter(p => words.every(w => `${p.title} ${usesText(p)}`.toLowerCase().includes(w)));
+  const ids = shown.map(p => p.product_id);
+  const readMany = async (list: SharedProduct[], withLink: boolean) => {
+    setProgress({done: 0, total: list.length});
+    let failed = 0;
+    for (const [n, p] of list.entries()) {
+      const option = {...p, slot: 0, label: '', buy_qty: 1, watch: true};
+      try { if (withLink) { if (await readWithLink(option)) failed++; } else await readProduct(option); } catch { failed++; }
+      setProgress({done: n + 1, total: list.length});
+    }
+    setProgress(null); await load();
+    setNotice(failed ? `Pronto. ${failed} produto(s) não puderam ser lidos.` : `Pronto: ${list.length} produto(s) atualizados em todas as listas.`);
+  };
+  const stale = (p: SharedProduct) => !p.captured_at || Date.now() - new Date(p.captured_at).getTime() > 3 * 3600_000;
+  return <>
+    <PageHeader title="Produtos das listas" description={<>Cada produto aparece uma vez, mesmo que esteja em várias listas. Atualizar aqui atualiza todas as listas que usam o produto. <Link to="/school-lists">Voltar às listas</Link></>}
+      actions={<>
+        <Button variant="outlined" disabled={Boolean(progress) || !products.length} onClick={() => readMany(products.filter(stale), false)}>Atualizar os desatualizados</Button>
+        <Button variant="contained" disabled={Boolean(progress) || !products.length} onClick={() => readMany(products, false)}>Atualizar todos os preços</Button>
+      </>}/>
+    <Feedback error={error} notice={notice} onRetry={load} onClose={() => { setError(''); setNotice(''); }}/>
+    {progress && <Box mb={2}><Typography fontSize={13} mb={.5}>Lendo no seu Chrome: {progress.done} de {progress.total}</Typography>
+      <LinearProgress variant="determinate" value={progress.total ? progress.done * 100 / progress.total : 0}/></Box>}
+    <Alert severity="info" sx={{mb: 2}}>O preço é lido no seu Chrome, na página do produto. O Mercado Livre pode mostrar valores diferentes conforme o CEP, a conta logada e os cupons de cada pessoa,
+      e a página de catálogo (/p/MLB…) troca o vendedor mais barato ao longo do dia. "Atualizar os desatualizados" lê só os que têm mais de 3 h.</Alert>
+    <Stack direction={{xs: 'column', sm: 'row'}} gap={1.5} mb={1} alignItems={{sm: 'center'}}>
+      <TextField size="small" label="Buscar produto, escola ou item" value={q} onChange={e => setQ(e.target.value)} sx={{minWidth: 300}}/>
+      <Box flex={1}/>
+      <Typography color="text.secondary" fontSize={14}>{shown.length} produto(s)</Typography>
+    </Stack>
+    <SelectAll total={ids.length} selected={ids.filter(id => sel.has(id)).length} onAll={() => sel.setAll([...new Set([...sel.ids, ...ids])])}
+      onNone={() => sel.setAll(sel.ids.filter(id => !ids.includes(id)))}/>
+    <Loading show={loading}/>
+    {!loading && !products.length && <Empty text="Nenhum produto nas listas ainda."/>}
+    <Stack gap={1.25}>{shown.map(p => <Card key={p.product_id} sx={{p: 1.75}}>
+      <Stack direction={{xs: 'column', md: 'row'}} gap={1.5}>
+        <Stack direction="row" gap={1.25} flex={1} minWidth={0}>
+          <Checkbox checked={sel.has(p.product_id)} onChange={() => sel.toggle(p.product_id)} inputProps={{'aria-label': `Selecionar ${p.title}`}} sx={{alignSelf: 'flex-start'}}/>
+          {p.image_url ? <Box component="img" src={p.image_url} alt="" sx={{width: 72, height: 72, objectFit: 'contain', borderRadius: 1.5, border: `1px solid ${tokens.line}`, flexShrink: 0, bgcolor: '#fff'}}/>
+            : <Box sx={{width: 72, height: 72, borderRadius: 1.5, bgcolor: tokens.paper, flexShrink: 0}}/>}
+          <Box minWidth={0}>
+            <Typography fontWeight={650} fontSize={14.5}>{p.title || 'Aguardando leitura do produto'}</Typography>
+            <PriceTag price={p.price} original={p.original_price} note={p.price_note} size="sm"/>
+            <PaymentNote note={p.price_note} regular={p.regular_price} price={p.price}/>
+            <Meta items={[ago(p.captured_at), `${p.uses.length} uso(s)`]}/>
+            <Stack direction="row" gap={.5} flexWrap="wrap" mt={.75}>
+              {p.uses.map(u => <Chip key={`${u.item_id}-${u.slot}`} size="small" variant="outlined" component={Link} to={`/school-lists/${u.list_id}`} clickable
+                label={`${u.school || 'escola'} · ${u.grade}: ${u.item_name} (${u.label})`}/>)}
+            </Stack>
+            {p.unavailable && <Chip size="small" color="error" label="Indisponível no ML" sx={{mt: .75}}/>}
+            {p.errors.map(e => <Typography key={e} fontSize={12.5} color="error.main" mt={.5}>Última conferência: {e}</Typography>)}
+          </Box>
+        </Stack>
+        <Stack direction={{xs: 'row', md: 'column'}} gap={.75} flexWrap="wrap" alignItems={{md: 'flex-end'}}>
+          <Button size="small" variant={stale(p) ? 'contained' : 'outlined'} disabled={Boolean(progress)} onClick={() => readMany([p], false)}>Ler agora</Button>
+          <Button size="small" component="a" href={p.original_url} target="_blank" rel="noopener">Abrir no ML</Button>
+          <Button size="small" disabled={Boolean(progress)} onClick={() => setReplacing(p)}>Trocar em todas as listas</Button>
+        </Stack>
+      </Stack>
+    </Card>)}</Stack>
+    <BulkBar count={sel.count} noun="produto(s) selecionado(s)" onClear={sel.clear}>
+      <Button variant="outlined" disabled={Boolean(progress)} onClick={() => readMany(products.filter(p => sel.has(p.product_id)), false)}>Atualizar preços</Button>
+      <Button variant="outlined" disabled={Boolean(progress)} onClick={() => readMany(products.filter(p => sel.has(p.product_id)), true)}>Atualizar e gerar links que faltam</Button>
+    </BulkBar>
+    <ReplaceDialog product={replacing} onClose={() => setReplacing(null)} onDone={m => { setReplacing(null); setNotice(m); load(); }}/>
   </>;
 }

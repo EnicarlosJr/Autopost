@@ -98,8 +98,8 @@ def next_offers_start(db: Session, owner_id: int, pages: int) -> int:
     """Página inicial que muda a cada busca de ofertas: 1, depois 1+N, 1+2N... até a 20 e volta.
     Assim, buscas seguidas trazem ofertas diferentes em vez das mesmas da primeira página."""
     since = now() - timedelta(hours=24)
-    done = db.scalar(select(func.count(CampaignSearch.id)).join(Campaign, Campaign.id == CampaignSearch.campaign_id)
-                     .where(Campaign.owner_id == owner_id, CampaignSearch.created_at >= since,
+    done = db.scalar(select(func.count(CampaignSearch.id))
+                     .where(CampaignSearch.owner_id == owner_id, CampaignSearch.created_at >= since,
                             CampaignSearch.filters.like('%"source":%"offers"%'))) or 0
     span = max(1, OFFERS_MAX_PAGE // max(1, pages))
     return 1 + (done % span) * max(1, pages)
@@ -208,8 +208,9 @@ def reject_reason(db: Session, search: CampaignSearch, listing: Listing, allowed
 def next_due(db: Session, owner_id: int) -> CampaignSearch | None:
     """A busca de campanha mais antiga na fila (ou presa há mais de 10 min) é reservada para a extensão."""
     stale = now() - timedelta(minutes=LEASE_MINUTES)
-    search = db.scalar(select(CampaignSearch).join(Campaign, Campaign.id == CampaignSearch.campaign_id)
-                       .where(Campaign.owner_id == owner_id,
+    # Buscas das campanhas e do radar diário (estas sem campanha) do mesmo dono, na ordem em que foram pedidas.
+    search = db.scalar(select(CampaignSearch)
+                       .where(CampaignSearch.owner_id == owner_id,
                               (CampaignSearch.status == "queued") | ((CampaignSearch.status == "running") & (CampaignSearch.started_at < stale)))
                        .order_by(CampaignSearch.created_at, CampaignSearch.id).limit(1))
     if search:

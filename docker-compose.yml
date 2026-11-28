@@ -36,7 +36,7 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       REPOST_WINDOW_HOURS: ${REPOST_WINDOW_HOURS:-24}
-      PRICE_MAX_AGE_HOURS: ${PRICE_MAX_AGE_HOURS:-6}
+      PRICE_CHECK_MINUTES: ${PRICE_CHECK_MINUTES:-15}
     volumes:
       - product_media:/app/storage/products
     ports: ["8000:8000"]
@@ -61,7 +61,7 @@ services:
       MEDIA_DIR: /app/storage/products
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8000}
       REPOST_WINDOW_HOURS: ${REPOST_WINDOW_HOURS:-24}
-      PRICE_MAX_AGE_HOURS: ${PRICE_MAX_AGE_HOURS:-6}
+      PRICE_CHECK_MINUTES: ${PRICE_CHECK_MINUTES:-15}
     volumes:
       - product_media:/app/storage/products
     depends_on:

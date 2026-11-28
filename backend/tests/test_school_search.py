@@ -109,7 +109,7 @@ def test_mercado_pago_promo_is_explained_in_message_and_parents_page(env):
     product = Product(title="Óleo Elseve", price=26.51, original_price=64.19, price_note="com saldo no Mercado Pago",
                       regular_price=33.14, affiliate_url="https://meli.la/x")
     text = standard_offer_text(product)
-    assert "*R$ 26,51* com saldo no Mercado Pago (sem saldo: R$ 33,14)" in text
+    assert "*R$ 26,51* com conta no Mercado Pago (Pix ou cartão: R$ 33,14)" in text
     pix = Product(title="Moto", price=4435, original_price=7999.9, price_note="no Pix", regular_price=4580, affiliate_url="https://meli.la/y")
     assert "no Pix (44% OFF)" in standard_offer_text(pix) and "sem saldo" not in standard_offer_text(pix)
     # Página dos pais: cada opção diz o tipo de promoção; a página pergunta se a pessoa tem saldo.
@@ -146,3 +146,26 @@ def test_mp_help_whatsapp_link_and_settings(env):
     page = service.render_page({"school": "X", "grade": "1", "year": 2027, "items": []}, help_url=link)
     assert "https://wa.me/5511999990000" in page and "Quero ajuda pelo WhatsApp" in page
     assert "wa.me" not in service.render_page({"school": "X", "grade": "1", "year": 2027, "items": []}, help_url="https://evil.example")
+
+
+def test_shared_products_reuse_by_catalog_and_replace_everywhere(env):
+    client, _ = env
+    l1 = client.post("/api/school-lists", json={"school": "A", "grade": "1º ano"}).json()["id"]
+    l2 = client.post("/api/school-lists", json={"school": "B", "grade": "2º ano"}).json()["id"]
+    i1 = client.post(f"/api/school-lists/{l1}/items", json={"name": "Cola"}).json()["items"][0]["id"]
+    i2 = client.post(f"/api/school-lists/{l2}/items", json={"name": "Cola branca"}).json()["items"][0]["id"]
+    p1 = client.put(f"/api/school-lists/items/{i1}/options/0", json={"url": "https://www.mercadolivre.com.br/cola-tenaz/p/MLB555"}).json()["product_id"]
+    # Outro link do mesmo produto de catálogo: reaproveita o mesmo cadastro (uma leitura vale para as duas listas).
+    p2 = client.put(f"/api/school-lists/items/{i2}/options/1", json={"url": "https://www.mercadolivre.com.br/p/MLB555?pdp_filters=x"}).json()["product_id"]
+    assert p1 == p2
+    client.post(f"/api/products/{p1}/browser-data", json={"title": "Cola Tenaz 90g", "price": 5.5})
+    products = client.get("/api/school-lists/products").json()
+    assert len(products) == 1 and products[0]["price"] == 5.5
+    assert {(u["school"], u["item_name"]) for u in products[0]["uses"]} == {("A", "Cola"), ("B", "Cola branca")}
+    # Trocar em todas as listas de uma vez.
+    r = client.post(f"/api/school-lists/products/{p1}/replace", json={"url": "https://www.mercadolivre.com.br/cola-pritt/p/MLB777"}).json()
+    assert r["replaced"] == 2
+    detail1, detail2 = client.get(f"/api/school-lists/{l1}").json(), client.get(f"/api/school-lists/{l2}").json()
+    assert detail1["items"][0]["options"][0]["product_id"] == r["product_id"] == detail2["items"][0]["options"][0]["product_id"]
+    assert detail2["items"][0]["options"][0]["slot"] == 1
+    assert client.post("/api/school-lists/products/999999/replace", json={"url": "https://www.mercadolivre.com.br/p/MLB1"}).status_code == 404

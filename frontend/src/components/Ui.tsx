@@ -50,13 +50,17 @@ export function PriceTag({price, original, note, size = 'md'}: {price: number | 
   </Stack>;
 }
 
-/** Explica o preço que depende do pagamento: saldo no Mercado Pago (nem todo mundo tem) ou Pix. */
-export function PaymentNote({note, regular}: {note?: string; regular?: number | null}) {
+/** Explica o preço que depende do pagamento: promoção do Mercado Pago (nem todo mundo tem conta) ou Pix,
+ *  com o preço de cada forma de pagamento. */
+export function PaymentNote({note, regular, price}: {note?: string; regular?: number | null; price?: number | null}) {
   const text = (note || '').toLowerCase();
-  if (text.includes('mercado pago')) return <Box sx={{mt: .5, px: 1, py: .5, borderRadius: 1.5, bgcolor: '#FFF3CC', fontSize: 12.5, lineHeight: 1.4}}>
-    <b>Promoção só com saldo no Mercado Pago.</b> Nem todo mundo tem saldo{regular ? <>: sem saldo, sai por <b>{brl(regular)}</b>.</> : '.'}
+  if (text.includes('mercado pago')) return <Box sx={{mt: .5, px: 1, py: .5, borderRadius: 1.5, bgcolor: '#FFF3CC', fontSize: 12.5, lineHeight: 1.45}}>
+    <b>Promoção só com conta no Mercado Pago.</b>
+    {price != null && <> Mercado Pago: <b>{brl(price)}</b>.</>}
+    {regular ? <> Pix ou cartão: <b>{brl(regular)}</b>.</> : ' Preço no Pix e no cartão ainda não lido.'}
   </Box>;
-  if (text.includes('pix') && regular) return <Typography fontSize={12.5} color="text.secondary" mt={.25}>No Pix. No cartão: {brl(regular)}</Typography>;
+  if (text.includes('pix') && regular) return <Typography fontSize={12.5} color="text.secondary" mt={.25}>
+    Pix: {price != null ? brl(price) : 'preço acima'} · Cartão: {brl(regular)}</Typography>;
   return null;
 }
 

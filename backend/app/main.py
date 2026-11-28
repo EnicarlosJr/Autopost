@@ -18,6 +18,7 @@ from app.publications.router import router as publications_router
 from app.searches.router import listings_router, router as searches_router, schedules_router
 from app.campaigns.router import group_sets_router, router as campaigns_router, searches_router as campaign_searches_router
 from app.catalog.router import niches_router, router as catalog_router
+from app.radar.router import router as radar_router
 from app.school_lists.public import router as school_public_router
 from app.school_lists.router import router as school_lists_router, searches_router as school_searches_router, visitors_router as school_visitors_router
 
@@ -68,7 +69,7 @@ origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,h
 # A extensão do Autopost (chrome-extension://<id>) também baixa as imagens dos produtos.
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_origin_regex=r"chrome-extension://[a-p]{32}",
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
-                   expose_headers=["X-Total-Count"])
+                   expose_headers=["X-Total-Count", "X-Radar-Date"])
 
 protected = [Depends(require_user)]
 app.include_router(auth_router)
@@ -87,6 +88,7 @@ app.include_router(niches_router, dependencies=protected)
 app.include_router(school_lists_router, dependencies=protected)
 app.include_router(school_visitors_router, dependencies=protected)
 app.include_router(school_searches_router, dependencies=protected)
+app.include_router(radar_router, dependencies=protected)
 # Páginas públicas para os pais (sem login): /escolas/<escola> e /escolas/<escola>/<série>.
 app.include_router(school_public_router)
 

@@ -815,27 +815,34 @@ function exampleCard(x) {
 }
 function mpGate() {
   const box = document.getElementById('mpGate');
-  const ask = hasMpPromo && !MP;
+  // A pergunta vale para toda lista com preço: as promoções do Mercado Pago entram e saem várias vezes ao dia.
+  const askAny = D.items.some(it => it.options.length);
+  const ask = askAny && !MP;
   // Até responder, a lista e o total ficam escondidos: assim ninguém vê um preço que não vale para si.
   ['#tabs', '.layout', '.mbar'].forEach(sel => document.querySelector(sel).classList.toggle('gated', ask));
-  if (!hasMpPromo) { box.innerHTML = ''; return; }
+  if (!askAny) { box.innerHTML = ''; return; }
   if (!ask) {
     const invite = MP === 'no' && D.help_url ? `<div class="invite" style="flex-basis:100%"><p><b>Quer criar sua conta no Mercado Pago?</b> É grátis, e com ela você paga menos nos itens marcados. A gente te ajuda pelo WhatsApp.</p>
       <a class="wa" href="${esc(D.help_url)}" target="_blank" rel="noopener">Quero ajuda pelo WhatsApp</a></div>` : '';
     box.innerHTML = `<div class="mpbar"><span>${MP === 'yes'
-      ? '💳 <b>Você tem conta no Mercado Pago:</b> os preços já estão com o desconto de quem paga com o saldo da conta.'
+      ? (mpItems ? '💳 <b>Você tem conta no Mercado Pago:</b> os preços já estão com o desconto de quem paga com o saldo da conta.'
+        : '💳 <b>Você tem conta no Mercado Pago:</b> quando algum item entrar em promoção do Mercado Pago, o preço com desconto aparece aqui.')
       : '💳 <b>Você não tem conta no Mercado Pago:</b> os preços são os do Pix ou do cartão.'}</span><button data-mp="">Trocar resposta</button>${invite}</div>`;
     return;
   }
   box.innerHTML = `<div class="gate"><span class="step">Antes de ver a lista</span>
     <h2>Você tem conta no Mercado Pago?</h2>
-    <p>O Mercado Livre dá um <b>desconto extra</b> em ${mpItems === 1 ? 'um item' : mpItems + ' itens'} desta lista para quem paga com o <b>saldo da conta Mercado Pago</b>.
-    ${mpSaveMax > 0.009 ? `Com conta, esta lista pode ficar até <b>${brl(mpSaveMax)} mais barata</b>.` : ''} Responda para ver os preços e o total certos para você.</p>
+    <p>${mpItems
+      ? `O Mercado Livre dá um <b>desconto extra</b> em ${mpItems === 1 ? 'um item' : mpItems + ' itens'} desta lista para quem paga com o <b>saldo da conta Mercado Pago</b>.
+         ${mpSaveMax > 0.009 ? `Com conta, esta lista pode ficar até <b>${brl(mpSaveMax)} mais barata</b>.` : ''}`
+      : `Algumas promoções do Mercado Livre dão um <b>desconto extra</b> só para quem paga com o <b>saldo da conta Mercado Pago</b>.
+         Agora nenhum item desta lista está nessa promoção, mas os preços são conferidos várias vezes ao dia e isso muda.`}
+    Responda para ver os preços e o total certos para você.</p>
     ${mpExamples.length ? `<div><p style="font-weight:700;margin-bottom:8px">Exemplos desta lista</p><div class="ex">${mpExamples.map(exampleCard).join('')}</div></div>` : ''}
     <div class="choose"><button class="yes" data-mp="yes">Sim, tenho conta</button><button data-mp="no">Não tenho conta</button></div>
     <p style="font-weight:700;margin-top:4px">Entenda melhor</p>
     <div class="mock"><small>Como aparece na página do produto no Mercado Livre:</small><br>
-      <span class="big">${mpExamples[0] ? brl(mpExamples[0].o.pay_price) : 'R$ 26,51'}</span> <span class="g">${esc((mpExamples[0] && mpExamples[0].o.pay_note) || 'com saldo no Mercado Pago')}</span><br>
+      ${mpExamples[0] ? '' : '<small>(exemplo)</small><br>'}<span class="big">${mpExamples[0] ? brl(mpExamples[0].o.pay_price) : 'R$ 26,51'}</span> <span class="g">${esc((mpExamples[0] && mpExamples[0].o.pay_note) || 'com saldo no Mercado Pago')}</span><br>
       <small>ou ${mpExamples[0] ? brl(mpExamples[0].o.price) : 'R$ 33,14'} em outros meios de pagamento</small></div>
     <div class="faq">
       <details><summary>O que é o Mercado Pago?</summary><p>É a conta digital do próprio Mercado Livre. Quem já compra no Mercado Livre entra com o mesmo e-mail e a mesma senha.</p></details>

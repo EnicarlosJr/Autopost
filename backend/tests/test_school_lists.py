@@ -149,3 +149,16 @@ def test_page_keeps_items_without_price():
                               "options": [], "default": 0}]
     page = service.render_page(detail)
     assert "Ainda sem preço conferido" in page and "(sections[0] || '')" in page
+
+
+def test_page_shows_the_listing_coupon_without_changing_the_total():
+    detail = {"school": "Colégio", "grade": "1º Ano", "year": 2027, "items": [
+        {"section": "individual", "name": "Lápis de cor", "requested": "1", "color": "", "options": [
+            {"label": "Econômica", "title": "Lápis 24 cores", "price": 32.7, "original_price": 49.9, "buy_qty": 1,
+             "image_source_url": "", "affiliate_url": "https://meli.la/x", "original_url": "https://www.mercadolivre.com.br/p/MLB1",
+             "has_affiliate_link": True, "coupon": "10% OFF com cupom"}]}]}
+    data = service.page_data(detail)
+    option = data["items"][0]["options"][0]
+    assert option["coupon"] == "10% OFF com cupom" and option["price"] == 32.7
+    page = service.render_page(detail)
+    assert "10% OFF com cupom" in page and 'id="cupNote"' in page

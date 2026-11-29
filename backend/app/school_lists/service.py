@@ -14,6 +14,7 @@ from app.models.product import Product
 from app.models.school import SchoolItemSearch, SchoolList, SchoolListItem, SchoolListOption, SchoolVisitor
 from app.models.search import Listing
 from app.products.urls import normalize_product_url
+from app.publications.messages import clean_coupon
 from app.school_lists import matching
 
 SECTIONS = ("coletivo", "individual")
@@ -162,6 +163,7 @@ def option_read(option: SchoolListOption, product: Product) -> dict:
         "product_id": product.id, "title": product.title, "status": product.status,
         "price": product.price, "original_price": product.original_price, "price_note": product.price_note or "",
         "regular_price": product.regular_price, "price_conditions": product.price_conditions or "",
+        "coupon": clean_coupon(getattr(product, "coupon", "")),
         "unavailable": is_unavailable(product), "affiliate_ok": product.affiliate_ok,
         "store": product.store, "image_url": product.image_url, "image_source_url": product.image_source_url or "",
         "original_url": product.original_url, "affiliate_url": product.affiliate_url,
@@ -478,6 +480,8 @@ def page_data(detail: dict) -> dict:
                     "pay_price": o["price"] if condition_label(o) else None, "pay_note": condition_label(o),
                     # "mp": só com saldo no Mercado Pago (a página pergunta); "pix": vale para todos que pagam no Pix.
                     "pay_kind": payment_kind(condition_label(o)) if condition_label(o) else "",
+                    # Cupom do anúncio: aparece na opção, mas não entra no total (cada pessoa precisa ativar no ML).
+                    "coupon": o.get("coupon") or "",
                     "qty": o["buy_qty"], "image": o["image_source_url"], "url": buy_link_from(o)}
                    for o in item["options"] if o["price"] is not None and not o.get("unavailable")]
         # Item sem opção com preço também aparece (fora do total), para a lista não ficar incompleta.
@@ -651,6 +655,7 @@ h1{display:inline;font-size:25px;line-height:1.3;margin:0;letter-spacing:-.015em
 .alt{font-size:12px;color:var(--muted)}.pay2{font-size:12px;font-weight:700;color:var(--ink);background:#EFEDE6;border-radius:6px;padding:1px 6px}
 .invite{border-top:1px dashed #E8C766;padding-top:10px;display:flex;flex-direction:column;gap:8px}.invite p{margin:0;font-size:14px}
 .wa{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;background:#1E8A5A;color:#fff;font-weight:800;text-decoration:none}
+.cup{margin:4px 0 0;font-size:12.5px;font-weight:700;color:#1E6B45;background:#E8F5EC;border-radius:8px;padding:4px 8px;display:inline-block}
 .each{font-size:12px;color:var(--muted)}.pay{font-size:12px;font-weight:700;color:var(--mint);background:var(--mint2);border-radius:6px;padding:1px 6px}.pct{background:var(--coral2);color:var(--coral);border-radius:6px;padding:1px 6px;font-weight:800}
 .acts{grid-area:acts;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
 .buy{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:12px;background:var(--navy);color:#fff;font-weight:800;text-decoration:none;box-shadow:0 3px 10px rgba(198,40,40,.22)}
@@ -706,6 +711,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
 <div class="split" id="split"></div>
 <button class="btn2" onclick="window.print()">Imprimir ou salvar em PDF</button>
 <p class="small">Preços conferidos em {{STAMP}}. O total usa o preço no Pix quando há promoção no Pix, e o preço do Mercado Pago só se você disse que tem conta. O preço e o estoque finais são os do Mercado Livre na hora da compra. O Mercado Livre não deixa colocar vários produtos no carrinho de uma vez: abra cada item e marque "Pus no carrinho".</p>
+<p class="small" id="cupNote" hidden>🎟️ Itens com cupom no Mercado Livre: ative o cupom na página do produto antes de comprar. O total aqui não desconta o cupom.</p>
 </div></aside></div>
 </main>
 <div class="mbar"><div class="in"><div><small id="mbLabel"></small><b id="mbTotal"></b></div>
@@ -722,6 +728,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 let MP = '';
 try { MP = localStorage.getItem('orcamento:mercado-pago') || ''; } catch (e) { MP = ''; }
 const hasMpPromo = D.items.some(it => it.options.some(o => o.pay_kind === 'mp'));
+const hasCoupon = D.items.some(it => it.options.some(o => o.coupon));
 // Preço que esta pessoa paga: Pix vale para todos; a promoção do Mercado Pago só se ela disse que tem conta.
 const unit = o => (o.pay_kind === 'pix' || (o.pay_kind === 'mp' && MP === 'yes')) && o.pay_price ? o.pay_price : o.price;
 function payLine(o, qty) {
@@ -766,12 +773,12 @@ function card(it, i) {
   if (!it.options.length) return `<article class="card nop"><span class="img ph">${PH}</span>${head('<p class="meta">Ainda sem preço conferido; fica fora do total.</p>')}</article>`;
   const s = st(i), o = it.options[s.opt];
   const img = o.image ? `<img class="img" src="${esc(o.image)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : `<span class="img ph">${PH}</span>`;
-  const info = head(`<p class="prod">${esc(o.title)}</p>`);
+  const info = head(`<p class="prod">${esc(o.title)}</p>${o.coupon ? `<p class="cup">🎟️ ${esc(o.coupon)} · ative o cupom no anúncio antes de comprar</p>` : ''}`);
   if (!s.inc) return `<article class="card off">${img}${info}<div class="undo"><span>Você já tem este item.</span><button class="link" data-i="${i}" data-act="have">Desfazer</button></div></article>`;
   const price = unit(o);
   const pct = o.original_price && o.original_price > price ? Math.round((1 - price / o.original_price) * 100) : 0;
   const opts = it.options.length > 1 ? `<div class="opts" role="group" aria-label="Opções">${it.options.map((x, j) =>
-    `<button class="opt" aria-pressed="${j === s.opt}" data-i="${i}" data-opt="${j}"><span>${esc(x.label || 'Opção ' + (j + 1))}</span><b>${brl(unit(x))}</b></button>`).join('')}</div>` : '';
+    `<button class="opt" aria-pressed="${j === s.opt}" data-i="${i}" data-opt="${j}"><span>${esc(x.label || 'Opção ' + (j + 1))}${x.coupon ? ' 🎟️' : ''}</span><b>${brl(unit(x))}</b></button>`).join('')}</div>` : '';
   const each = s.qty > 1 ? brl(price) + ' cada' : '';
   return `<article class="card${s.cart ? ' done' : ''}">${img}${info}${opts}
     <div class="foot"><div class="qty"><button data-i="${i}" data-act="minus" aria-label="Diminuir quantidade">−</button><span>${s.qty}</span><button data-i="${i}" data-act="plus" aria-label="Aumentar quantidade">+</button></div>
@@ -781,6 +788,7 @@ function card(it, i) {
     <button class="link" data-i="${i}" data-act="have">Já tenho</button></div></article>`;
 }
 function render() {
+  if (hasCoupon) document.getElementById('cupNote').hidden = false;
   const sums = Object.fromEntries(sections.map(s => [s, sum(s)]));
   document.getElementById('tabs').innerHTML = sections.length < 2 ? '' : sections.map(s =>
     `<button class="tab" role="tab" aria-selected="${s === tab}" data-tab="${s}"><span>${esc(nameOf(s))}</span><small><em>${esc((LABEL[s] || ['', ''])[1])} · </em>${brl(sums[s].total)}</small></button>`).join('');

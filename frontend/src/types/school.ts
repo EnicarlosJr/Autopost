@@ -5,7 +5,7 @@ export type SchoolOption = {
   product_id: number; title: string; status: string; price: number | null; original_price: number | null; price_note: string;
   store: string; image_url: string; image_source_url: string; original_url: string; affiliate_url: string;
   has_affiliate_link: boolean; catalog_id: string; captured_at: string | null;
-  regular_price: number | null; price_conditions: string; unavailable: boolean; affiliate_ok: boolean | null;
+  regular_price: number | null; price_conditions: string; coupon?: string; unavailable: boolean; affiliate_ok: boolean | null;
 };
 
 export type SchoolSuggestion = {

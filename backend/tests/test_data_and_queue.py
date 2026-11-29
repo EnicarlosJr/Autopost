@@ -87,6 +87,22 @@ def test_message_template_is_editable_and_validated(env):
     message = client.get(f"/api/publications/preview/{product_id}").json()["message"]
     assert message == "Moto\nDe 7.999,90\nPor 4.435,00 no Pix (44% OFF)\nhttps://meli.la/abc"
 
+def test_new_profile_template_rewrites_open_publications_with_standard_text(env):
+    client, Session = env
+    first = _browser(client, enqueue=True, group_name="G1")
+    product_id = first["product"]["id"]
+    edited = client.post("/api/publications", json={"product_id": product_id, "message": "Texto meu", "group_name": "G2"}).json()
+    settings = client.get("/api/automations/settings").json()
+    r = client.put("/api/automations/settings", json={**settings, "message_template": "{chamada}\n{titulo}\n{condicoes}\n{link}"})
+    assert r.status_code == 200
+    rows = {p["id"]: p for p in client.get("/api/publications").json()}
+    assert rows[first["publication_id"]]["message"].startswith("🔥 OFERTA IMPERDÍVEL! 🔥\nMoto\n💠 Preço no Pix")
+    assert rows[edited["id"]]["message"] == "Texto meu"
+    # depois disso, mudar o preço atualiza o texto novo em vez de mandar para Falhas
+    client.post(f"/api/products/{product_id}/browser-data", json={"title": "Moto", "price": 3999, "original_price": 7999.9})
+    rows = {p["id"]: p for p in client.get("/api/publications").json()}
+    assert rows[first["publication_id"]]["status"] != "failed"
+
 def test_missing_required_variable_drops_only_its_line(env):
     client, _ = env
     preview = client.post("/api/automations/template-preview", json={"template": "A\nDe {preco_de}\nPor {preco_por}", "product_id": 1}).json()

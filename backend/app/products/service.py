@@ -85,6 +85,34 @@ def _refresh_publications(db: Session, product: Product, previous_texts: dict, o
                                       "desta publicação foi editado à mão. Revise o texto e libere de novo.")
 
 
+def retemplate_open_publications(db: Session, old_template: str | None, new_template: str | None) -> int:
+    """O modelo do perfil mudou: as publicações abertas que estavam com o texto padrão do modelo antigo
+    passam para o texto do modelo novo. Sem isso elas saíam com o texto antigo e, se o preço mudasse,
+    iam para Falhas como "editadas à mão". Textos editados à mão e campanhas com modelo próprio não mudam."""
+    from app.models.campaign import Campaign
+    from app.publications.messages import standard_offer_text
+    old_template, new_template = (old_template or "").strip() or None, (new_template or "").strip() or None
+    if old_template == new_template:
+        return 0
+    changed = 0
+    campaigns: dict[int, Campaign | None] = {}
+    for publication in db.scalars(select(Publication).where(Publication.status.in_(OPEN_STATUSES))):
+        if publication.campaign_id is not None:
+            if publication.campaign_id not in campaigns:
+                campaigns[publication.campaign_id] = db.get(Campaign, publication.campaign_id)
+            campaign = campaigns[publication.campaign_id]
+            if campaign is not None and campaign.custom_style and (campaign.message_template or "").strip():
+                continue  # a campanha usa o próprio modelo
+        product = publication.product
+        if product is None:
+            continue
+        if normalize_offer_text(publication.message) != normalize_offer_text(standard_offer_text(product, old_template)):
+            continue  # texto editado à mão: fica como está
+        publication.message = standard_offer_text(product, new_template)
+        changed += 1
+    return changed
+
+
 def _swap_link(db: Session, product: Product, old_links: list[str], new_link: str) -> None:
     """Link de afiliado novo: troca o link antigo também nas mensagens editadas à mão (que não são
     reescritas pelo texto padrão). Sem isso a mensagem sairia com o link comum, sem comissão."""

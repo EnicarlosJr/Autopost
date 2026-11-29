@@ -219,7 +219,8 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
     </Stack>
     <PaymentNote note={option.price_note} regular={option.regular_price} price={option.price}/>
     {/mercado pago/i.test(option.price_note) && <Typography fontSize={12} color="text.secondary">Na página dos pais, cada um diz se tem conta no Mercado Pago e vê o preço certo.</Typography>}
-    {option.price_conditions && <Typography fontSize={12} color="text.secondary">Condições vistas no ML: {option.price_conditions}</Typography>}
+    {option.coupon && <Typography fontSize={12.5} fontWeight={700} color="success.dark">🎟️ {option.coupon} <Box component="span" fontWeight={400} color="text.secondary">(aparece na página dos pais e nas mensagens; não entra no total)</Box></Typography>}
+    {option.price_conditions && <Typography fontSize={12} color="text.secondary">Condições vistas no ML: {option.coupon ? option.price_conditions.split(' · ').filter(c => c !== 'cupom disponível').join(' · ') || 'cupom' : option.price_conditions}</Typography>}
     <Meta items={[option.store, ago(option.captured_at), option.price != null && option.buy_qty > 1 && `${option.buy_qty} × = ${brl((option.regular_price && option.regular_price > option.price ? option.regular_price : option.price) * option.buy_qty)}`]}/>
     <Stack direction="row" gap={.75} flexWrap="wrap">
       {option.catalog_id ? <Chip size="small" color="success" variant="outlined" label={`Catálogo ${option.catalog_id}`}/>
@@ -722,6 +723,7 @@ export function SchoolProductsPage() {
             <Typography fontWeight={650} fontSize={14.5}>{p.title || 'Aguardando leitura do produto'}</Typography>
             <PriceTag price={p.price} original={p.original_price} note={p.price_note} size="sm"/>
             <PaymentNote note={p.price_note} regular={p.regular_price} price={p.price}/>
+            {p.coupon && <Typography fontSize={12.5} fontWeight={700} color="success.dark">🎟️ {p.coupon}</Typography>}
             <Meta items={[ago(p.captured_at), `${p.uses.length} uso(s)`]}/>
             <Stack direction="row" gap={.5} flexWrap="wrap" mt={.75}>
               {p.uses.map(u => <Chip key={`${u.item_id}-${u.slot}`} size="small" variant="outlined" component={Link} to={`/school-lists/${u.list_id}`} clickable

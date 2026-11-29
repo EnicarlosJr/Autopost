@@ -17,6 +17,21 @@ api.interceptors.response.use(response => response, error => {
   return Promise.reject(error);
 });
 
+// Renova o login enquanto o painel estiver aberto: a cada 30 min troca o token por um novo,
+// com a validade contada de agora. A extensão recebe o token novo pela ponte (bridge.js).
+const REFRESH_EVERY_MS = 30 * 60 * 1000;
+async function refreshLogin() {
+  if (!localStorage.getItem('autopost_token')) return;
+  try {
+    const response = await api.post<{access_token: string}>('/auth/refresh');
+    if (response.data?.access_token) localStorage.setItem('autopost_token', response.data.access_token);
+  } catch {
+    // Servidor sem a rota ou fora do ar: tenta de novo na próxima rodada. Login vencido cai na tela de login normalmente.
+  }
+}
+setTimeout(refreshLogin, 10 * 1000);
+setInterval(refreshLogin, REFRESH_EVERY_MS);
+
 /** Extrai a mensagem de erro da API (ou de um Error comum) para exibir na tela. */
 export function apiError(error: unknown, fallback: string): string {
   const e = error as {response?: {data?: {detail?: unknown}}; message?: string};

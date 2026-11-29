@@ -27,7 +27,7 @@ Copie `.env.example` para `.env` e preencha antes da primeira execução. Para e
 
 **Onde guardar o projeto:** fora de pastas sincronizadas com a nuvem (OneDrive, Google Drive). O `.env` tem a senha do administrador e o segredo dos logins. Exemplo: `C:\dev\autopost`. Os dados ficam nos volumes do Docker; mover a pasta não os apaga, desde que o nome da pasta continue `autopost`.
 
-O administrador inicial vem de `ADMIN_EMAIL` e `ADMIN_PASSWORD` do `.env` (usados só na primeira execução). Depois, troque a senha pelo botão **Trocar senha** no topo do painel. Trocar o `JWT_SECRET` encerra todos os logins abertos.
+O administrador inicial vem de `ADMIN_EMAIL` e `ADMIN_PASSWORD` do `.env` (usados só na primeira execução). Depois, troque a senha pelo botão **Trocar senha** no topo do painel. Trocar o `JWT_SECRET` encerra todos os logins abertos. O login vale `TOKEN_HOURS` horas (padrão 168 = 7 dias) e se renova sozinho: o painel aberto troca o token a cada 30 min e a extensão a cada 1 h (`POST /api/auth/refresh`), então as campanhas não param por login vencido.
 
 ## Instalar a extensão (uma vez)
 

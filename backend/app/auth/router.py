@@ -32,6 +32,12 @@ def login(data: LoginRequest, request: Request, db: Session = Depends(get_db)):
     login_limiter.reset(key)
     return {"access_token": create_access_token(user.email)}
 
+@router.post("/refresh", response_model=TokenResponse)
+def refresh(user: User = Depends(require_user)):
+    """Troca um login ainda válido por um novo, com a validade contada de agora.
+    O painel e a extensão chamam isto de tempos em tempos para a sessão não vencer no meio de uma campanha."""
+    return {"access_token": create_access_token(user.email)}
+
 @router.get("/me")
 def current_user(user: User = Depends(require_user)):
     return {"authenticated": True, "email": user.email}

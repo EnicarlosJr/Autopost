@@ -162,3 +162,30 @@ def test_page_shows_the_listing_coupon_without_changing_the_total():
     assert option["coupon"] == "10% OFF com cupom" and option["price"] == 32.7
     page = service.render_page(detail)
     assert "10% OFF com cupom" in page and 'id="cupNote"' in page
+
+
+def test_mercado_pago_question_comes_before_the_list():
+    detail = {"school": "Colégio", "grade": "1º Ano", "year": 2027, "items": [
+        {"section": "coletivo", "name": "Polaseal", "requested": "1", "color": "", "options": [
+            {"label": "Econômica", "title": "Polaseal A4", "price": 17.59, "regular_price": 21.99, "price_note": "com saldo no Mercado Pago",
+             "original_price": None, "buy_qty": 1, "image_source_url": "https://http2.mlstatic.com/a.jpg", "affiliate_url": "https://meli.la/x",
+             "original_url": "https://www.mercadolivre.com.br/p/MLB1", "has_affiliate_link": True}]}]}
+    option = service.page_data(detail)["items"][0]["options"][0]
+    assert option["pay_kind"] == "mp" and option["pay_price"] == 17.59 and option["price"] == 21.99
+    page = service.render_page(detail)
+    # A pergunta fica antes das abas e da lista, com exemplos da própria lista e explicação.
+    assert page.index('id="mpGate"') < page.index('id="tabs"') < page.index('id="list"')
+    assert "Antes de ver a lista" in page and "Exemplos desta lista" in page and "Como eu uso esse desconto?" in page
+
+
+def test_refresh_rounds_at_fixed_times():
+    times = service.parse_refresh_times("6, 11h, 16:00, 25, abc, 6")
+    assert times == [(6, 0), (11, 0), (16, 0)] and service.format_refresh_times(times) == "6h, 11h, 16h"
+    assert service.parse_refresh_times("6h30") == [(6, 30)]
+    brt = service.BRASILIA
+    # 10:59 em Brasília: a última rodada começou às 6h de hoje.
+    assert service.last_round(datetime(2026, 11, 30, 10, 59, tzinfo=brt), times) == datetime(2026, 11, 30, 6, 0, tzinfo=brt)
+    assert service.last_round(datetime(2026, 11, 30, 11, 0, tzinfo=brt), times) == datetime(2026, 11, 30, 11, 0, tzinfo=brt)
+    # 5h: ainda vale a rodada das 16h de ontem.
+    assert service.last_round(datetime(2026, 11, 30, 5, 0, tzinfo=brt), times) == datetime(2026, 11, 29, 16, 0, tzinfo=brt)
+    assert service.last_round(datetime(2026, 11, 30, 5, 0, tzinfo=brt), []) is None

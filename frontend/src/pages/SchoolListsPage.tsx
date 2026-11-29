@@ -115,6 +115,30 @@ function MpHelpCard() {
   </Card>;
 }
 
+function RefreshTimesCard() {
+  const [times, setTimes] = useState(''), [busy, setBusy] = useState(false), [note, setNote] = useState(''), [error, setError] = useState('');
+  useEffect(() => { api.get<{times: string}>('/school-lists/settings/refresh').then(r => setTimes(r.data.times)).catch(() => {}); }, []);
+  const save = async () => {
+    setBusy(true); setError(''); setNote('');
+    try { setTimes((await api.put<{times: string}>('/school-lists/settings/refresh', {times})).data.times); setNote('Salvo.'); }
+    catch (e) { setError(apiError(e, 'Não foi possível salvar.')); }
+    finally { setBusy(false); }
+  };
+  return <Card sx={{p: 2.5, mb: 2}}>
+    <Typography fontWeight={700}>Conferência automática dos preços</Typography>
+    <Typography fontSize={13.5} color="text.secondary" mb={1.5}>Em cada horário (de Brasília) começa uma rodada: a extensão relê no seu Chrome preço, Pix,
+      Mercado Pago, cupom e estoque de todos os produtos das listas, um a cada 30 segundos (cerca de 4 horas para 500 produtos).
+      O Chrome com a extensão precisa estar aberto. Vazio = a cada N horas, como definido em cada lista.</Typography>
+    {error && <Alert severity="error" sx={{mb: 1.5}}>{error}</Alert>}
+    <Stack direction={{xs: 'column', md: 'row'}} gap={1.5} alignItems={{md: 'flex-start'}}>
+      <TextField size="small" label="Horários" placeholder="6, 11, 16" value={times} onChange={e => setTimes(e.target.value)} sx={{minWidth: 240}}
+        helperText="Ex.: 6, 11, 16 ou 6h30, 12h, 18h"/>
+      <Button variant="contained" disabled={busy} onClick={save}>Salvar</Button>
+    </Stack>
+    {note && <Typography fontSize={13} color="success.main" mt={1}>{note}</Typography>}
+  </Card>;
+}
+
 export function SchoolListsPage() {
   const [lists, setLists] = useState<SchoolListSummary[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [open, setOpen] = useState(false);
@@ -133,6 +157,7 @@ export function SchoolListsPage() {
         <Button variant="contained" onClick={() => setOpen(true)}>Nova lista</Button></>}/>
     <Feedback error={error} onRetry={load} onClose={() => setError('')}/>
     <Loading show={loading}/>
+    <RefreshTimesCard/>
     <MpHelpCard/>
     {!loading && !lists.length && <Empty text="Nenhuma lista ainda. Crie a primeira com a série e cole os itens da lista da escola."/>}
     <Stack gap={1.5}>
@@ -570,7 +595,7 @@ export function SchoolListEditor() {
         <Box><Typography fontWeight={700}>Coletivo</Typography><Typography fontSize={14}>{range(list.totals.coletivo)}</Typography></Box>
         <Box><Typography fontWeight={700}>Individual</Typography><Typography fontSize={14}>{range(list.totals.individual)}</Typography></Box>
         <Box><Typography fontWeight={700}>Conferência automática</Typography>
-          <Typography fontSize={14}>A cada {list.refresh_hours} h, pela extensão · {ago(list.oldest_capture).replace('conferido', 'mais antigo')}</Typography></Box>
+          <Typography fontSize={14}>{list.refresh_times ? `Todo dia às ${list.refresh_times}` : `A cada ${list.refresh_hours} h`}, pela extensão · {ago(list.oldest_capture).replace('conferido', 'mais antigo')}</Typography></Box>
       </Stack>
       {(list.missing_links > 0 || list.broken_links > 0 || list.empty_items > 0 || list.unavailable > 0) && <Alert severity="warning" sx={{mt: 1.5}}
         action={(list.missing_links > 0 || list.broken_links > 0) ? <Button color="inherit" size="small" disabled={Boolean(progress)} onClick={linkAll}>Gerar links que faltam</Button> : undefined}>

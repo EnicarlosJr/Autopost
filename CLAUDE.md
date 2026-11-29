@@ -64,7 +64,8 @@ backend/migrations/versions/   0001 → 0019 (0011 catálogo, 0012–0013 busca 
                                0023 listings.regular_price ("ou R$ X em outros meios" nas buscas e ofertas),
                                0024 automation_rules.mp_help_whatsapp/mp_help_message (convite "Quero ajuda pelo WhatsApp"),
                                0025 radar: campaign_searches.owner_id/radar_date (campaign_id opcional) e radar_settings,
-                               0026 products.coupon: cupom do anúncio lido por reader.js, variável {cupom})
+                               0026 products.coupon: cupom do anúncio lido por reader.js, variável {cupom},
+                               0027 automation_rules.school_refresh_times: horários das rodadas de conferência das listas)
 backend/tests/                 pytest (README diz 74 testes); fixture HTML do ML
 extension/
   background.js   service worker: recebe pedidos do painel, roda a fila automática e as buscas
@@ -73,7 +74,8 @@ extension/
                   clicando em "Compartilhar" da barra de afiliados (com novas tentativas)
   reader.js       lê nome, imagem, preços e condição ("no Pix") da página do produto
   searcher.js / search_reader.js   buscas no site do ML (patrocinados de fora, selos loja oficial/Full)
-  schoollists.js  reconfere o preço dos produtos das listas escolares (uma leitura a cada 2 min, sem gerar link)
+  schoollists.js  reconfere o preço dos produtos das listas escolares (uma leitura a cada 30 s nas rodadas de
+                  `automation_rules.school_refresh_times`, padrão 6h/11h/16h de Brasília; `service.last_round`; sem gerar link)
                   e confere se o meli.la abre o produto; a busca de equivalentes fica em searcher.js (runDueSchoolSearch)
   catalog.js      baixa o catálogo de categorias pelo Chrome quando o servidor é bloqueado
   publisher.js    envio: reserva (claim), confere preço se velho, ensureAffiliateLink, envia, registra
@@ -108,7 +110,7 @@ tests_e2e/        Playwright com páginas simuladas do ML e do WhatsApp (7 teste
 - **Perfil = `automation_rules` (linha única).** Editado em Meu perfil > Mensagem e foto (`StyleSettings.tsx`, `TemplateEditor.tsx`); Configurações ficou só com a automação dos produtos e o histórico.
 - **Foto (`social_image.compose`):** desenhada em 2x e reduzida (bordas suaves); selo #publi no canto superior esquerdo, selo de desconto (≥ 5%) no superior direito, faixa no rodapé com grupo à esquerda e Instagram à direita (fonte encolhe para caber); com selo, o topo ganha respiro. Cache em disco com chave `v2|…`.
 - **Forma de envio** (`send_mode`): `preview` (só texto; o WhatsApp monta o cartão do link) ou foto + texto (imagem 1080x1080 com legenda e marca d'água opcional). Definida por campanha, pelas Configurações para ofertas avulsas, e por publicação (`send_mode_choice`) na Fila.
-- **Listas escolares:** a página dos pais pergunta "Você tem saldo no Mercado Pago?" (resposta guardada no navegador). Preço de cada opção (`page_data`: `price` = cartão/outros meios, `pay_price` + `pay_kind` "pix" | "mp"): Pix vale para todos; saldo no Mercado Pago só para quem disse que tem; senão, o preço normal. `price` do produto continua sendo o preço em destaque (usado nas mensagens). Promoção com saldo no Mercado Pago na mensagem: `{condicao}` vira " com saldo no Mercado Pago (sem saldo: R$ X)" e existe `{preco_sem_mp}`; no painel, `PaymentNote` (Ui.tsx) explica nos resultados da campanha e nas sugestões/opções das listas. Quem responde "Não tenho" vê o convite "Quero ajuda pelo WhatsApp" (`service.whatsapp_link`, wa.me com a mensagem pronta; número e mensagem em Listas escolares > "Ajuda com o Mercado Pago", rota `/api/school-lists/settings/mp-help`; sem número, sem convite). Página dos pais em vermelho (`--navy` = #C62828). Produtos compartilhados: `service.shared_products` (GET `/api/school-lists/products`, tela "Produtos das listas"), POST `/products/{id}/replace` troca em todas as listas; `router._resolve_product` reaproveita o produto pelo mesmo link ou pelo mesmo código de catálogo. Na promoção do Mercado Pago, a página e a mensagem mostram "Pix ou cartão: R$ X" (`regular_price`). Turmas: etiquetas com excluir e renomear; "Editar lista" muda escola, série e ano. `availability = "indisponível"` tira a opção da página dos pais sem apagar nada. Equivalentes só sugerem (regra 9). Cupom (`products.coupon`, `option_read`/`page_data` → `coupon`): linha verde na opção do painel e na página dos pais (com 🎟️ no botão e aviso `#cupNote`), fora do total.
+- **Listas escolares:** a página dos pais pergunta "Você tem conta no Mercado Pago?" antes da lista (`mpGate`: abas, lista e barra ficam com `.gated` até responder; até dois exemplos reais da lista com maior economia; resposta guardada no navegador; depois, faixa `.mpbar` com "Trocar resposta"). Preço de cada opção (`page_data`: `price` = cartão/outros meios, `pay_price` + `pay_kind` "pix" | "mp"): Pix vale para todos; saldo no Mercado Pago só para quem disse que tem; senão, o preço normal. `price` do produto continua sendo o preço em destaque (usado nas mensagens). Promoção com saldo no Mercado Pago na mensagem: `{condicao}` vira " com saldo no Mercado Pago (sem saldo: R$ X)" e existe `{preco_sem_mp}`; no painel, `PaymentNote` (Ui.tsx) explica nos resultados da campanha e nas sugestões/opções das listas. Quem responde "Não tenho" vê o convite "Quero ajuda pelo WhatsApp" (`service.whatsapp_link`, wa.me com a mensagem pronta; número e mensagem em Listas escolares > "Ajuda com o Mercado Pago", rota `/api/school-lists/settings/mp-help`; sem número, sem convite). Página dos pais em vermelho (`--navy` = #C62828). Produtos compartilhados: `service.shared_products` (GET `/api/school-lists/products`, tela "Produtos das listas"), POST `/products/{id}/replace` troca em todas as listas; `router._resolve_product` reaproveita o produto pelo mesmo link ou pelo mesmo código de catálogo. Na promoção do Mercado Pago, a página e a mensagem mostram "Pix ou cartão: R$ X" (`regular_price`). Turmas: etiquetas com excluir e renomear; "Editar lista" muda escola, série e ano. `availability = "indisponível"` tira a opção da página dos pais sem apagar nada. Equivalentes só sugerem (regra 9). Cupom (`products.coupon`, `option_read`/`page_data` → `coupon`): linha verde na opção do painel e na página dos pais (com 🎟️ no botão e aviso `#cupNote`), fora do total.
 - **Produto:** `pending` → `processed` | `needs_review` | `awaiting_browser` (ML: a extensão completa os dados).
 - **Publicação, ativos:** `pending`, `awaiting_approval`, `approved` (Prontas), `scheduled`, `sending`, `paused`. **Finais:** `sent`, `failed`, `cancelled`.
 - **Busca da campanha:** `queued` → buscando → concluída / sem resultados / falhou (com lease de 10 min, até 10 termos).
@@ -168,7 +170,7 @@ Cuidados: o roteiro se baseia em resumos de terceiros dos Termos do ML, então o
 ## Convenções
 
 - Textos de interface, erros e comentários em PT-BR, frases curtas e diretas.
-- Toda mudança de schema vem com migração Alembic numerada (próxima: `0027_…`), idempotente (checa colunas com `inspect`, como as atuais).
+- Toda mudança de schema vem com migração Alembic numerada (próxima: `0028_…`), idempotente (checa colunas com `inspect`, como as atuais).
 - Listas da API aceitam `limit`/`offset` e devolvem `X-Total-Count`.
 - Seletores do WhatsApp só em `whatsapp.js > sendInWhatsApp`; leitura de página só em `reader.js`/`search_reader.js`.
 - Ao mudar regra de negócio: atualizar o teste correspondente e o README.

@@ -190,6 +190,7 @@ def list_detail(db: Session, school_list: SchoolList) -> dict:
     captured = [o["captured_at"] for i in out_items for o in i["options"] if o["captured_at"]]
     return {"id": school_list.id, "school": school_list.school, "grade": school_list.grade, "year": school_list.year,
             "notes": school_list.notes, "refresh_hours": school_list.refresh_hours, "items": out_items,
+            "refresh_times": format_refresh_times(school_refresh_times(db)),
             "public": bool(school_list.public), "turmas": turmas_of(school_list), "contact": school_list.contact or "",
             "public_url": f"{public_base()}/escolas/{school_slug(school_list)}",
             "page_url": f"{public_base()}/escolas/{school_slug(school_list)}/{grade_slug(school_list)}",
@@ -202,9 +203,46 @@ def list_detail(db: Session, school_list: SchoolList) -> dict:
             "visitors": db.scalar(select(func.count()).select_from(SchoolVisitor).where(SchoolVisitor.list_id == school_list.id)) or 0}
 
 
-def next_refresh(db: Session, owner_id: int) -> Product | None:
-    """O próximo produto das listas deste perfil com preço vencido, reservado por alguns minutos."""
+BRASILIA = timezone(timedelta(hours=-3))
+
+
+def parse_refresh_times(text: str | None) -> list[tuple[int, int]]:
+    """Horários da conferência: "6, 11, 16" ou "06:00 11h30 16". Inválidos são ignorados; sem repetidos, em ordem."""
+    out = set()
+    for part in re.split(r"[,;\s]+", text or ""):
+        match = re.fullmatch(r"(\d{1,2})(?:[:h](\d{2})?)?h?", part.strip().lower())
+        if match:
+            hour, minute = int(match.group(1)), int(match.group(2) or 0)
+            if 0 <= hour <= 23 and 0 <= minute <= 59:
+                out.add((hour, minute))
+    return sorted(out)
+
+
+def format_refresh_times(times: list[tuple[int, int]]) -> str:
+    return ", ".join(f"{h}h" if not m else f"{h}h{m:02d}" for h, m in times)
+
+
+def last_round(moment: datetime, times: list[tuple[int, int]]) -> datetime | None:
+    """Início da rodada de conferência mais recente (hoje ou ontem), no horário de Brasília."""
+    if not times:
+        return None
+    local = moment.astimezone(BRASILIA)
+    starts = [local.replace(hour=h, minute=m, second=0, microsecond=0) - timedelta(days=d) for d in (0, 1) for h, m in times]
+    return max(s for s in starts if s <= local)
+
+
+def school_refresh_times(db: Session) -> list[tuple[int, int]]:
+    from app.models.automation import AutomationRule
+    text = db.scalar(select(AutomationRule.school_refresh_times).order_by(AutomationRule.id).limit(1))
+    return parse_refresh_times(text)
+
+
+def next_refresh(db: Session, owner_id: int, times: list[tuple[int, int]] | None = None) -> Product | None:
+    """O próximo produto das listas deste perfil com preço vencido, reservado por alguns minutos.
+    Com horários fixos (6h, 11h, 16h…), vence tudo que foi lido antes do início da última rodada;
+    sem horários, vale o intervalo em horas de cada lista."""
     moment = now()
+    round_start = last_round(moment, times or [])
     candidates = db.execute(
         select(SchoolListOption, Product, SchoolList.refresh_hours)
         .join(SchoolListItem, SchoolListItem.id == SchoolListOption.item_id)
@@ -216,7 +254,8 @@ def next_refresh(db: Session, owner_id: int) -> Product | None:
         .order_by(Product.captured_at.asc().nullsfirst(), Product.id)).all()
     for option, product, hours in candidates:
         captured = aware(product.captured_at)
-        if captured is None or captured < moment - timedelta(hours=max(1, hours or 12)):
+        due_before = round_start if round_start is not None else moment - timedelta(hours=max(1, hours or 12))
+        if captured is None or captured < due_before:
             for other in db.scalars(select(SchoolListOption).where(SchoolListOption.product_id == product.id)):
                 other.refresh_claimed_at = moment
             db.commit()
@@ -653,6 +692,21 @@ h1{display:inline;font-size:25px;line-height:1.3;margin:0;letter-spacing:-.015em
 .ask .seg button{min-height:44px;border-radius:12px;border:1px solid var(--line2);background:#fff;font-weight:700;cursor:pointer}
 .ask .seg button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
 .alt{font-size:12px;color:var(--muted)}.pay2{font-size:12px;font-weight:700;color:var(--ink);background:#EFEDE6;border-radius:6px;padding:1px 6px}
+.gate{background:#fff;border:2px solid #F3DC8B;border-radius:22px;padding:18px;margin:14px 0;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
+.gate h2{margin:0;font-size:22px;line-height:1.2}.gate p{margin:0}.gate .step{align-self:flex-start;background:var(--sun2);color:#7A5A00;font-weight:800;font-size:12px;letter-spacing:.04em;text-transform:uppercase;border-radius:999px;padding:4px 10px}
+.ex{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.exc{display:grid;grid-template-columns:84px 1fr;gap:10px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:10px;background:var(--bg)}
+.exc img,.exc .ph{width:84px;height:84px;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line);display:grid;place-items:center;color:var(--muted)}
+.exc .t{font-size:13px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:4px}
+.exc .r{display:flex;justify-content:space-between;gap:8px;font-size:13px}.exc .r.y b{color:var(--mint)}.exc .r.n{color:var(--muted)}
+.exc .save{display:inline-block;margin-top:4px;font-size:12px;font-weight:800;color:var(--mint);background:var(--mint2);border-radius:6px;padding:1px 6px}
+.mock{border:1px dashed var(--line2);border-radius:14px;padding:12px;background:#fff;font-size:14px}.mock .big{font-size:22px;font-weight:800}.mock .g{color:var(--mint);font-weight:700}.mock small{color:var(--muted)}
+.faq{display:grid;gap:8px}.faq details{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}.faq summary{font-weight:700;cursor:pointer}.faq p{margin-top:6px;font-size:14px;color:var(--ink)}
+.choose{display:grid;grid-template-columns:1fr 1fr;gap:10px}.choose button{min-height:56px;border-radius:14px;font-size:16px;font-weight:800;cursor:pointer;border:2px solid var(--navy);background:#fff;color:var(--navy)}
+.choose button.yes{background:var(--navy);color:#fff}.gate .note{font-size:12.5px;color:var(--muted)}
+.mpbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:var(--sun2);border:1px solid #F3DC8B;border-radius:16px;padding:10px 14px;margin:14px 0;font-size:14px}
+.mpbar button{background:none;border:0;color:var(--navy);font-weight:700;text-decoration:underline;cursor:pointer;min-height:40px}
+.gated{display:none!important}
 .invite{border-top:1px dashed #E8C766;padding-top:10px;display:flex;flex-direction:column;gap:8px}.invite p{margin:0;font-size:14px}
 .wa{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;background:#1E8A5A;color:#fff;font-weight:800;text-decoration:none}
 .cup{margin:4px 0 0;font-size:12.5px;font-weight:700;color:#1E6B45;background:#E8F5EC;border-radius:8px;padding:4px 8px;display:inline-block}
@@ -692,7 +746,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
   .card.nop{grid-template-areas:"img info info"}
 }
 @media print{
-  body{padding:0;background:#fff}header,.tabs,.buy,.tog,.link,.qty button,.btn2,.mbar{display:none}
+  body{padding:0;background:#fff}header,.tabs,.buy,.tog,.link,.qty button,.btn2,.mbar,.gate,.mpbar button{display:none}
   .hero,.card{box-shadow:none}.layout{grid-template-columns:1fr}.card{break-inside:avoid}aside{position:static}
   .sum{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}.sum .label,.small{color:var(--muted)}.split .all{color:var(--ink)}
 }
@@ -703,6 +757,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
 <main class="wrap">
 <div class="hero">{{GREETING}}<h1>{{TITLE}}</h1>
 <p class="lead">Marque o que você já tem em casa, escolha uma opção de cada item e compre no Mercado Livre.</p></div>
+<section id="mpGate" aria-live="polite"></section>
 <nav class="tabs" role="tablist" id="tabs"></nav>
 <div class="layout"><section class="list" id="list" aria-live="polite"></section>
 <aside><div class="sum" id="sum">
@@ -738,12 +793,56 @@ function payLine(o, qty) {
   if (o.pay_kind === 'mp') return `<span class="pay2">Pix ou cartão</span><span class="alt">Com conta no Mercado Pago: ${brl(o.pay_price * qty)}</span>`;
   return `<span class="alt">${brl(o.pay_price * qty)} ${esc(o.pay_note)}</span>`;
 }
-function askCard() {
-  if (!hasMpPromo) return '';
-  const invite = MP === 'no' && D.help_url ? `<div class="invite"><p><b>Quer ter uma conta no Mercado Pago?</b> É grátis, e com ela você paga menos nas promoções marcadas. A gente te ajuda a criar.</p>
-    <a class="wa" href="${esc(D.help_url)}" target="_blank" rel="noopener">Quero ajuda pelo WhatsApp</a></div>` : '';
-  return `<div class="ask"><p><b>Você tem conta no Mercado Pago?</b> Algumas promoções desta lista valem só para quem paga pelo Mercado Pago. Sem conta, mostramos o preço no Pix ou o normal.</p>
-    <div class="seg"><button data-mp="yes" aria-pressed="${MP === 'yes'}">Tenho conta</button><button data-mp="no" aria-pressed="${MP === 'no'}">Não tenho</button></div>${invite}</div>`;
+// Pergunta do Mercado Pago logo na entrada: a resposta muda os preços e o total da lista inteira.
+const mpOptions = D.items.flatMap((it, i) => it.options.map(o => ({it, i, o, save: o.pay_kind === 'mp' && o.pay_price ? (o.price - o.pay_price) * (o.qty || 1) : 0})))
+  .filter(x => x.save > 0.009);
+const mpItems = new Set(mpOptions.map(x => x.i)).size;
+const mpSaveMax = [...new Set(mpOptions.map(x => x.i))].reduce((a, i) => a + Math.max(...mpOptions.filter(x => x.i === i).map(x => x.save)), 0);
+const mpExamples = (() => {
+  const seen = new Set(), out = [];
+  for (const x of [...mpOptions].sort((a, b) => (b.o.image ? 1 : 0) - (a.o.image ? 1 : 0) || b.save - a.save)) {
+    if (seen.has(x.i)) continue; seen.add(x.i); out.push(x); if (out.length === 2) break;
+  }
+  return out;
+})();
+function exampleCard(x) {
+  const q = x.o.qty || 1;
+  const img = x.o.image ? `<img src="${esc(x.o.image)}" alt="Foto de ${esc(x.o.title)}" referrerpolicy="no-referrer" loading="lazy">` : `<span class="ph">${PH}</span>`;
+  return `<div class="exc">${img}<div><div class="t">${esc(x.it.name)}${q > 1 ? ' (' + q + ' un.)' : ''}</div>
+    <div class="r y"><span>Com conta no Mercado Pago</span><b>${brl(x.o.pay_price * q)}</b></div>
+    <div class="r n"><span>Sem conta (Pix ou cartão)</span><span>${brl(x.o.price * q)}</span></div>
+    <span class="save">Economia de ${brl(x.save)}</span></div></div>`;
+}
+function mpGate() {
+  const box = document.getElementById('mpGate');
+  const ask = hasMpPromo && !MP;
+  // Até responder, a lista e o total ficam escondidos: assim ninguém vê um preço que não vale para si.
+  ['#tabs', '.layout', '.mbar'].forEach(sel => document.querySelector(sel).classList.toggle('gated', ask));
+  if (!hasMpPromo) { box.innerHTML = ''; return; }
+  if (!ask) {
+    const invite = MP === 'no' && D.help_url ? `<div class="invite" style="flex-basis:100%"><p><b>Quer criar sua conta no Mercado Pago?</b> É grátis, e com ela você paga menos nos itens marcados. A gente te ajuda pelo WhatsApp.</p>
+      <a class="wa" href="${esc(D.help_url)}" target="_blank" rel="noopener">Quero ajuda pelo WhatsApp</a></div>` : '';
+    box.innerHTML = `<div class="mpbar"><span>${MP === 'yes'
+      ? '💳 <b>Você tem conta no Mercado Pago:</b> os preços já estão com o desconto de quem paga com o saldo da conta.'
+      : '💳 <b>Você não tem conta no Mercado Pago:</b> os preços são os do Pix ou do cartão.'}</span><button data-mp="">Trocar resposta</button>${invite}</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="gate"><span class="step">Antes de ver a lista</span>
+    <h2>Você tem conta no Mercado Pago?</h2>
+    <p>O Mercado Livre dá um <b>desconto extra</b> em ${mpItems === 1 ? 'um item' : mpItems + ' itens'} desta lista para quem paga com o <b>saldo da conta Mercado Pago</b>.
+    ${mpSaveMax > 0.009 ? `Com conta, esta lista pode ficar até <b>${brl(mpSaveMax)} mais barata</b>.` : ''} Responda para ver os preços e o total certos para você.</p>
+    ${mpExamples.length ? `<div><p style="font-weight:700;margin-bottom:8px">Exemplos desta lista</p><div class="ex">${mpExamples.map(exampleCard).join('')}</div></div>` : ''}
+    <div class="choose"><button class="yes" data-mp="yes">Sim, tenho conta</button><button data-mp="no">Não tenho conta</button></div>
+    <p style="font-weight:700;margin-top:4px">Entenda melhor</p>
+    <div class="mock"><small>Como aparece na página do produto no Mercado Livre:</small><br>
+      <span class="big">${mpExamples[0] ? brl(mpExamples[0].o.pay_price) : 'R$ 26,51'}</span> <span class="g">${esc((mpExamples[0] && mpExamples[0].o.pay_note) || 'com saldo no Mercado Pago')}</span><br>
+      <small>ou ${mpExamples[0] ? brl(mpExamples[0].o.price) : 'R$ 33,14'} em outros meios de pagamento</small></div>
+    <div class="faq">
+      <details><summary>O que é o Mercado Pago?</summary><p>É a conta digital do próprio Mercado Livre. Quem já compra no Mercado Livre entra com o mesmo e-mail e a mesma senha.</p></details>
+      <details><summary>Como eu uso esse desconto?</summary><p>Na hora de pagar, escolha pagar com o <b>saldo do Mercado Pago</b>. Se a conta estiver sem saldo, dá para colocar dinheiro na hora pelo app do Mercado Pago (por Pix, por exemplo) e depois pagar com ele.</p></details>
+      <details><summary>E se eu não tiver conta?</summary><p>Tudo bem: você compra normalmente no Pix ou no cartão, e a lista mostra esses preços. A conta é grátis e pode ser criada pelo app do Mercado Pago${D.help_url ? '; se quiser, a gente te ajuda pelo WhatsApp' : ''}.</p></details>
+    </div>
+    <p class="note">Você pode trocar a resposta depois. Ela fica salva só neste aparelho. O preço final é sempre o do Mercado Livre na hora da compra.</p></div>`;
 }
 const st = i => {
   const it = D.items[i], s = S[i] || (S[i] = {inc: true, opt: it.default, qty: (it.options[it.default] || {qty: 1}).qty, cart: false});
@@ -788,12 +887,13 @@ function card(it, i) {
     <button class="link" data-i="${i}" data-act="have">Já tenho</button></div></article>`;
 }
 function render() {
+  mpGate();
   if (hasCoupon) document.getElementById('cupNote').hidden = false;
   const sums = Object.fromEntries(sections.map(s => [s, sum(s)]));
   document.getElementById('tabs').innerHTML = sections.length < 2 ? '' : sections.map(s =>
     `<button class="tab" role="tab" aria-selected="${s === tab}" data-tab="${s}"><span>${esc(nameOf(s))}</span><small><em>${esc((LABEL[s] || ['', ''])[1])} · </em>${brl(sums[s].total)}</small></button>`).join('');
   const cards = D.items.map((it, i) => it.section === tab ? card(it, i) : '').join('');
-  document.getElementById('list').innerHTML = cards ? askCard() + cards : ''
+  document.getElementById('list').innerHTML = cards
     || '<div class="empty"><b>A lista ainda está sendo preparada.</b><span class="label">Os preços estão sendo conferidos. Volte daqui a pouco.</span></div>';
   const t = sums[tab] || {total: 0, n: 0, c: 0, priced: 0, all: 0};
   const label = ['Seu orçamento', nameOf(tab)].filter(Boolean).join(' · ');
@@ -815,7 +915,7 @@ function render() {
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab],[data-opt],[data-act],[data-mp]');
   if (!t) return;
-  if (t.dataset.mp) { MP = t.dataset.mp; try { localStorage.setItem('orcamento:mercado-pago', MP); } catch (e) {} render(); return; }
+  if (t.dataset.mp !== undefined) { MP = t.dataset.mp; try { localStorage.setItem('orcamento:mercado-pago', MP); } catch (e) {} render(); window.scrollTo({top: 0}); return; }
   if (t.dataset.tab) { tab = t.dataset.tab; render(); window.scrollTo({top: document.getElementById('tabs').offsetTop - 4}); return; }
   const i = Number(t.dataset.i), s = st(i), act = t.dataset.act;
   if (t.dataset.opt) { s.opt = Number(t.dataset.opt); s.qty = D.items[i].options[s.opt].qty; }

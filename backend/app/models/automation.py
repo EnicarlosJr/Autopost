@@ -26,6 +26,8 @@ class AutomationRule(Base):
     # Listas escolares: quem diz que não tem conta no Mercado Pago recebe um convite com este WhatsApp e mensagem.
     mp_help_whatsapp: Mapped[str] = mapped_column(String(20), default="", server_default="")
     mp_help_message: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Listas escolares: horários (de Brasília) em que começa a rodada de conferência de preços. Vazio = a cada N horas da lista.
+    school_refresh_times: Mapped[str] = mapped_column(String(60), default="6,11,16", server_default="6,11,16")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 class AutomationLog(Base):

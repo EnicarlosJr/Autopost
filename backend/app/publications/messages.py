@@ -9,6 +9,7 @@ DEFAULT_TEMPLATE = """🔥 *{titulo}*
 
 ❌ De ~R$ {preco_de}~
 💸 Por *R$ {preco_por}*{condicao}{desconto}
+🎟️ {cupom} (ative no anúncio)
 
 🛒 Compre aqui: {link}
 
@@ -22,6 +23,8 @@ LINE_VARIABLES = {
     "link": "Link de compra (afiliado)",
     "loja": "Loja ou vendedor",
     "categoria": "Categoria do produto",
+    "cupom": 'Cupom do anúncio, como o Mercado Livre mostra: "10% OFF com cupom", "R$ 3.199 com cupom" '
+             '(a linha some quando não há cupom)',
 }
 # Variáveis opcionais: viram texto vazio quando não há dado, sem apagar a linha.
 INLINE_VARIABLES = {
@@ -52,6 +55,16 @@ def is_mercado_pago(note: str | None) -> bool:
     return "mercado pago" in (note or "").lower()
 
 
+def clean_coupon(text: str | None) -> str:
+    """Texto do cupom lido no anúncio, curto e legível. Sem a palavra "cupom", ganha o prefixo "Cupom:"."""
+    text = " ".join((text or "").split())[:120].strip(" ·-")
+    if not text:
+        return ""
+    text = re.sub(r"\bcup[oó]n\b", "cupom", text, flags=re.I)
+    text = re.sub(r"\bcupom\b", "cupom", text, flags=re.I)
+    return text if "cupom" in text.lower() else f"Cupom: {text}"
+
+
 def unknown_variables(template: str) -> list[str]:
     return sorted({name for name in _PLACEHOLDER.findall(template) if name not in VARIABLES})
 
@@ -73,6 +86,7 @@ def _values(product: Product) -> dict[str, str]:
         "link": (product.affiliate_url or "").strip(),
         "loja": (product.store or "").strip(),
         "categoria": (product.category or "").strip(),
+        "cupom": clean_coupon(getattr(product, "coupon", "")),
         "condicao": condition,
         "preco_sem_mp": without_mp,
         "desconto": f" ({discount}% OFF)" if discount else "",

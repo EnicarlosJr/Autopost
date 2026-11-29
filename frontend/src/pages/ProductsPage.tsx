@@ -218,7 +218,8 @@ export default function ProductsPage() {
             <Chip size="small" color={color} label={label} icon={reading ? <CircularProgress size={12}/> : undefined}/>
           </Stack>
           <Typography variant="caption" color="text.secondary" noWrap sx={{display: 'block', maxWidth: '100%'}} title={p.original_url}>{p.original_url.replace(/^https?:\/\/(www\.)?/, '')}</Typography>
-          <Box my={1}><PriceTag price={p.price} original={p.original_price} note={p.price_note}/></Box>
+          <Box my={1}><PriceTag price={p.price} original={p.original_price} note={p.price_note}/>
+            {p.coupon && <Typography variant="caption" color="success.main" display="block">🎟️ {p.coupon}</Typography>}</Box>
           <Meta items={[p.store || p.marketplace, p.category,
             <Box component="span" sx={{color: browserReadable(p) && isStale(p) && p.price != null ? 'warning.main' : 'inherit'}}>
               Preço lido {timeAgo(p.captured_at)}{p.data_source === 'browser' ? ' pelo navegador' : p.data_source === 'manual' ? ' (editado à mão)' : ''}</Box>]}/>

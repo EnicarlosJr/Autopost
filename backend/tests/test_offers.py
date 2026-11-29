@@ -1,4 +1,5 @@
 from app.publications.messages import (
+    clean_coupon,
     discount_percent,
     is_legacy_offer_text,
     normalize_offer_text,
@@ -55,3 +56,16 @@ def test_price_condition_is_shown_next_to_the_price():
     product = Product(price=4435, original_price=7999.9, price_note="no Pix", affiliate_url="https://meli.la/23TfLf1")
     text = standard_offer_text(product)
     assert "❌ De ~R$ 7.999,90~\n💸 Por *R$ 4.435,00* no Pix (44% OFF)" in text
+
+def test_coupon_line_appears_only_when_the_listing_has_a_coupon():
+    product = Product(title="Notebook", price=3399, original_price=5855, affiliate_url="https://meli.la/abc",
+                      coupon="R$3.199 com Cupom")
+    text = standard_offer_text(product)
+    assert "💸 Por *R$ 3.399,00* (41% OFF)\n🎟️ R$3.199 com cupom (ative no anúncio)\n\n🛒" in text
+    product.coupon = ""
+    assert "🎟️" not in standard_offer_text(product)
+
+def test_coupon_text_is_cleaned():
+    assert clean_coupon("  10% OFF   com Cupom ") == "10% OFF com cupom"
+    assert clean_coupon("Compre R$150 e ganhe R$10 OFF") == "Cupom: Compre R$150 e ganhe R$10 OFF"
+    assert clean_coupon("") == ""

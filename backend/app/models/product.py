@@ -44,6 +44,8 @@ class Product(Base):
     regular_price: Mapped[float | None] = mapped_column(Numeric(12, 2, asdecimal=False), nullable=True)
     # Condições lidas junto do preço: "no Pix", "com Mercado Pago", "cupom" (separadas por " · ").
     price_conditions: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    # Cupom mostrado no anúncio, como o ML escreve: "R$ 3.199 com cupom", "10% OFF com cupom" (vazio = sem cupom).
+    coupon: Mapped[str] = mapped_column(String(200), default="", server_default="")
     store: Mapped[str] = mapped_column(String(160), default="")
     # "indisponível" quando a loja diz que acabou ou pausou (o último preço continua guardado).
     availability: Mapped[str] = mapped_column(String(80), default="")

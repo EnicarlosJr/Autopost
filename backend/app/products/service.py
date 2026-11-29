@@ -7,7 +7,7 @@ from app.models.product import Product
 from app.models.publication import Publication
 from app.products.image_fetch import download_product_image
 from app.products.sources import BROWSER_NOTICE
-from app.publications.messages import normalize_offer_text
+from app.publications.messages import clean_coupon, normalize_offer_text
 from app.publications.service import maybe_generate_publication, offer_text
 
 VERIFICATION_NOTICE = ("A loja solicitou verificação de tráfego e não forneceu a página do produto. "
@@ -120,6 +120,7 @@ def apply_capture(db: Session, product: Product, data, *, generate: bool = False
         regular = getattr(data, "regular_price", None)
         product.regular_price = regular if regular and regular > data.price else None
         product.price_conditions = (getattr(data, "price_conditions", "") or "").strip()[:300]
+        product.coupon = clean_coupon(getattr(data, "coupon", ""))
         product.availability = ""
         product.data_source = "browser"
         product.captured_at = now()

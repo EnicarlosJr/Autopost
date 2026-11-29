@@ -63,7 +63,8 @@ backend/migrations/versions/   0001 → 0019 (0011 catálogo, 0012–0013 busca 
                                e condições (regular_price, price_conditions), conferência do link (affiliate_ok),
                                0023 listings.regular_price ("ou R$ X em outros meios" nas buscas e ofertas),
                                0024 automation_rules.mp_help_whatsapp/mp_help_message (convite "Quero ajuda pelo WhatsApp"),
-                               0025 radar: campaign_searches.owner_id/radar_date (campaign_id opcional) e radar_settings)
+                               0025 radar: campaign_searches.owner_id/radar_date (campaign_id opcional) e radar_settings,
+                               0026 products.coupon: cupom do anúncio lido por reader.js, variável {cupom})
 backend/tests/                 pytest (README diz 74 testes); fixture HTML do ML
 extension/
   background.js   service worker: recebe pedidos do painel, roda a fila automática e as buscas
@@ -167,7 +168,7 @@ Cuidados: o roteiro se baseia em resumos de terceiros dos Termos do ML, então o
 ## Convenções
 
 - Textos de interface, erros e comentários em PT-BR, frases curtas e diretas.
-- Toda mudança de schema vem com migração Alembic numerada (próxima: `0026_…`), idempotente (checa colunas com `inspect`, como as atuais).
+- Toda mudança de schema vem com migração Alembic numerada (próxima: `0027_…`), idempotente (checa colunas com `inspect`, como as atuais).
 - Listas da API aceitam `limit`/`offset` e devolvem `X-Total-Count`.
 - Seletores do WhatsApp só em `whatsapp.js > sendInWhatsApp`; leitura de página só em `reader.js`/`search_reader.js`.
 - Ao mudar regra de negócio: atualizar o teste correspondente e o README.

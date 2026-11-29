@@ -38,6 +38,8 @@ class BrowserCapture(BaseModel):
     # Preço no cartão quando o preço em destaque depende de Pix/Mercado Pago, e as condições lidas.
     regular_price: float | None = Field(default=None, ge=0)
     price_conditions: str = Field(default="", max_length=300)
+    # Cupom do anúncio, como aparece na página ("10% OFF com cupom"). Vazio = sem cupom.
+    coupon: str = Field(default="", max_length=300)
     # False quando a loja diz que o produto acabou ou o anúncio está pausado.
     available: bool = True
 
@@ -65,6 +67,7 @@ class ProductRead(BaseModel):
     price: float | None
     original_price: float | None
     price_note: str = ""
+    coupon: str = ""
     data_source: str = ""
     captured_at: datetime | None = None
     tags: list[str] = Field(default_factory=list)

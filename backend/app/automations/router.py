@@ -88,6 +88,15 @@ def _save(row: AutomationRule, data: SettingsUpdate) -> None:
     for key, value in values.items():
         setattr(row, key, value)
 
+def _retemplate(db: Session, old_template: str | None, new_template: str | None) -> None:
+    """Publicações abertas com o texto padrão acompanham o modelo novo do perfil."""
+    from app.products.service import retemplate_open_publications
+    changed = retemplate_open_publications(db, old_template, new_template)
+    if changed:
+        from app.publications.service import record_event
+        record_event(db, "perfil", "publications.retemplate", None, "done",
+                     f"Modelo da mensagem do perfil mudou: {changed} publicação(ões) abertas passaram para o texto novo.")
+
 @router.get("/sample-image")
 def sample_image(product_id: int | None = None, title: str | None = None, handle: str | None = None,
                  disclosure: str | None = None, show_discount: bool | None = None, db: Session = Depends(get_db)):
@@ -118,7 +127,9 @@ def get_settings(db: Session = Depends(get_db)):
 @router.put("/settings", response_model=SettingsRead)
 def update_settings(data: SettingsUpdate, db: Session = Depends(get_db)):
     row = _settings_row(db)
+    old_template = row.message_template
     _save(row, data)
+    _retemplate(db, old_template, row.message_template)
     db.commit(); db.refresh(row)
     return as_settings(row)
 
@@ -152,7 +163,9 @@ def get_rules(db: Session = Depends(get_db)):
 def update_rule(rule_id: int, data: SettingsUpdate, db: Session = Depends(get_db)):
     row = db.get(AutomationRule, rule_id)
     if row is None: raise HTTPException(404, "Regra não encontrada")
+    old_template = row.message_template
     _save(row, data)
+    _retemplate(db, old_template, row.message_template)
     db.commit(); db.refresh(row)
     return as_settings(row)
 

@@ -18,6 +18,28 @@ async function ensureAlarm() {
 }
 chrome.runtime.onInstalled.addListener(ensureAlarm);
 chrome.runtime.onStartup.addListener(ensureAlarm);
+
+// Ponte do painel online (liberado nas Opções). O Chrome apaga essa ponte quando a extensão é
+// recarregada ou atualizada, e o painel passava a mostrar "Extensão não encontrada". Aqui ela volta sozinha.
+const BRIDGE_ID = 'autopost-bridge-remote';
+async function ensureRemoteBridge() {
+  try {
+    const {remotePanel} = await getConfig();
+    if (!remotePanel) return;
+    if (!await chrome.permissions.contains({origins: [`${remotePanel}/*`]})) return;
+    const existing = await chrome.scripting.getRegisteredContentScripts({ids: [BRIDGE_ID]});
+    if (existing.length) return;
+    await chrome.scripting.registerContentScripts([{id: BRIDGE_ID, matches: [`${remotePanel}/*`], js: ['bridge.js'], runAt: 'document_start'}]);
+    // Abas do painel já abertas recebem a ponte agora, sem precisar de F5.
+    const tabs = await chrome.tabs.query({url: `${remotePanel}/*`});
+    await Promise.all(tabs.map(tab => chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['bridge.js']}).catch(() => {})));
+  } catch (error) {
+    console.info('[Autopost] não consegui religar a ponte do painel online', error);
+  }
+}
+chrome.runtime.onInstalled.addListener(ensureRemoteBridge);
+chrome.runtime.onStartup.addListener(ensureRemoteBridge);
+ensureRemoteBridge();
 chrome.alarms.onAlarm.addListener(async alarm => {
   if (alarm.name !== ALARM) return;
   await refreshTokenIfDue();

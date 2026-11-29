@@ -119,7 +119,7 @@ def create_list(data: ListWrite, db: Session = Depends(get_db), user: User = Dep
 @router.get("/refresh/next")
 def refresh_next(db: Session = Depends(get_db), user: User = Depends(require_user)):
     """Para a extensão: o próximo produto das listas com preço vencido (ou nada)."""
-    product = service.next_refresh(db, user.id)
+    product = service.next_refresh(db, user.id, service.school_refresh_times(db))
     if product is None:
         return {"product": None}
     return {"product": {"id": product.id, "url": product.original_url, "affiliate_url": product.affiliate_url}}
@@ -139,6 +139,30 @@ def refresh_done(product_id: int, data: RefreshDone, db: Session = Depends(get_d
 class MpHelp(BaseModel):
     whatsapp: str = Field(default="", max_length=30)
     message: str = Field(default="", max_length=600)
+
+class RefreshTimes(BaseModel):
+    times: str = Field(default="", max_length=60)
+
+@router.get("/settings/refresh")
+def get_refresh_times(db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Horários (de Brasília) em que começa a conferência automática dos preços das listas."""
+    times = service.school_refresh_times(db)
+    return {"times": service.format_refresh_times(times)}
+
+@router.put("/settings/refresh")
+def save_refresh_times(data: RefreshTimes, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    text = data.times.strip()
+    times = service.parse_refresh_times(text)
+    if text and not times:
+        raise HTTPException(422, "Informe os horários assim: 6, 11, 16 (ou 6h, 11h30, 16h).")
+    if len(times) > 8:
+        raise HTTPException(422, "No máximo 8 horários por dia.")
+    rule = main_rule(db)
+    if rule is None:
+        raise HTTPException(409, "Perfil não encontrado.")
+    rule.school_refresh_times = ",".join(f"{h}:{m:02d}" if m else str(h) for h, m in times)
+    db.commit()
+    return get_refresh_times(db, user)
 
 @router.get("/settings/mp-help")
 def get_mp_help(db: Session = Depends(get_db), user: User = Depends(require_user)):

@@ -64,7 +64,8 @@ backend/migrations/versions/   0001 → 0019 (0011 catálogo, 0012–0013 busca 
                                0023 listings.regular_price ("ou R$ X em outros meios" nas buscas e ofertas),
                                0024 automation_rules.mp_help_whatsapp/mp_help_message (convite "Quero ajuda pelo WhatsApp"),
                                0025 radar: campaign_searches.owner_id/radar_date (campaign_id opcional) e radar_settings,
-                               0026 products.coupon: cupom do anúncio lido por reader.js, variável {cupom})
+                               0026 products.coupon: cupom do anúncio lido por reader.js, variável {cupom},
+                               0027 automation_rules.school_refresh_times: horários das rodadas de conferência das listas)
 backend/tests/                 pytest (README diz 74 testes); fixture HTML do ML
 extension/
   background.js   service worker: recebe pedidos do painel, roda a fila automática e as buscas
@@ -73,7 +74,8 @@ extension/
                   clicando em "Compartilhar" da barra de afiliados (com novas tentativas)
   reader.js       lê nome, imagem, preços e condição ("no Pix") da página do produto
   searcher.js / search_reader.js   buscas no site do ML (patrocinados de fora, selos loja oficial/Full)
-  schoollists.js  reconfere o preço dos produtos das listas escolares (uma leitura a cada 2 min, sem gerar link)
+  schoollists.js  reconfere o preço dos produtos das listas escolares (uma leitura a cada 30 s nas rodadas de
+                  `automation_rules.school_refresh_times`, padrão 6h/11h/16h de Brasília; `service.last_round`; sem gerar link)
                   e confere se o meli.la abre o produto; a busca de equivalentes fica em searcher.js (runDueSchoolSearch)
   catalog.js      baixa o catálogo de categorias pelo Chrome quando o servidor é bloqueado
   publisher.js    envio: reserva (claim), confere preço se velho, ensureAffiliateLink, envia, registra
@@ -168,7 +170,7 @@ Cuidados: o roteiro se baseia em resumos de terceiros dos Termos do ML, então o
 ## Convenções
 
 - Textos de interface, erros e comentários em PT-BR, frases curtas e diretas.
-- Toda mudança de schema vem com migração Alembic numerada (próxima: `0027_…`), idempotente (checa colunas com `inspect`, como as atuais).
+- Toda mudança de schema vem com migração Alembic numerada (próxima: `0028_…`), idempotente (checa colunas com `inspect`, como as atuais).
 - Listas da API aceitam `limit`/`offset` e devolvem `X-Total-Count`.
 - Seletores do WhatsApp só em `whatsapp.js > sendInWhatsApp`; leitura de página só em `reader.js`/`search_reader.js`.
 - Ao mudar regra de negócio: atualizar o teste correspondente e o README.

@@ -6,7 +6,9 @@ import {api} from './api.js';
 import {captureProduct} from './capture.js';
 import {log} from './config.js';
 
-const GAP_MS = 2 * 60 * 1000;   // no máximo uma leitura a cada 2 minutos
+// Uma leitura a cada 30 s: a rodada das 6h/11h/16h confere ~500 produtos em cerca de 4 horas.
+// Fora das rodadas não há nada vencido, então a extensão não abre nenhuma página.
+const GAP_MS = 30 * 1000;
 let running = false, lastRun = 0;
 export function isRefreshingLists() { return running; }
 

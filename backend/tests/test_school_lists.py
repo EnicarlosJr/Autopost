@@ -176,3 +176,16 @@ def test_mercado_pago_question_comes_before_the_list():
     # A pergunta fica antes das abas e da lista, com exemplos da própria lista e explicação.
     assert page.index('id="mpGate"') < page.index('id="tabs"') < page.index('id="list"')
     assert "Antes de ver a lista" in page and "Exemplos desta lista" in page and "Como eu uso esse desconto?" in page
+
+
+def test_refresh_rounds_at_fixed_times():
+    times = service.parse_refresh_times("6, 11h, 16:00, 25, abc, 6")
+    assert times == [(6, 0), (11, 0), (16, 0)] and service.format_refresh_times(times) == "6h, 11h, 16h"
+    assert service.parse_refresh_times("6h30") == [(6, 30)]
+    brt = service.BRASILIA
+    # 10:59 em Brasília: a última rodada começou às 6h de hoje.
+    assert service.last_round(datetime(2026, 11, 30, 10, 59, tzinfo=brt), times) == datetime(2026, 11, 30, 6, 0, tzinfo=brt)
+    assert service.last_round(datetime(2026, 11, 30, 11, 0, tzinfo=brt), times) == datetime(2026, 11, 30, 11, 0, tzinfo=brt)
+    # 5h: ainda vale a rodada das 16h de ontem.
+    assert service.last_round(datetime(2026, 11, 30, 5, 0, tzinfo=brt), times) == datetime(2026, 11, 29, 16, 0, tzinfo=brt)
+    assert service.last_round(datetime(2026, 11, 30, 5, 0, tzinfo=brt), []) is None

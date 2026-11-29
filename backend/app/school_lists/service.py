@@ -190,6 +190,7 @@ def list_detail(db: Session, school_list: SchoolList) -> dict:
     captured = [o["captured_at"] for i in out_items for o in i["options"] if o["captured_at"]]
     return {"id": school_list.id, "school": school_list.school, "grade": school_list.grade, "year": school_list.year,
             "notes": school_list.notes, "refresh_hours": school_list.refresh_hours, "items": out_items,
+            "refresh_times": format_refresh_times(school_refresh_times(db)),
             "public": bool(school_list.public), "turmas": turmas_of(school_list), "contact": school_list.contact or "",
             "public_url": f"{public_base()}/escolas/{school_slug(school_list)}",
             "page_url": f"{public_base()}/escolas/{school_slug(school_list)}/{grade_slug(school_list)}",
@@ -202,9 +203,46 @@ def list_detail(db: Session, school_list: SchoolList) -> dict:
             "visitors": db.scalar(select(func.count()).select_from(SchoolVisitor).where(SchoolVisitor.list_id == school_list.id)) or 0}
 
 
-def next_refresh(db: Session, owner_id: int) -> Product | None:
-    """O próximo produto das listas deste perfil com preço vencido, reservado por alguns minutos."""
+BRASILIA = timezone(timedelta(hours=-3))
+
+
+def parse_refresh_times(text: str | None) -> list[tuple[int, int]]:
+    """Horários da conferência: "6, 11, 16" ou "06:00 11h30 16". Inválidos são ignorados; sem repetidos, em ordem."""
+    out = set()
+    for part in re.split(r"[,;\s]+", text or ""):
+        match = re.fullmatch(r"(\d{1,2})(?:[:h](\d{2})?)?h?", part.strip().lower())
+        if match:
+            hour, minute = int(match.group(1)), int(match.group(2) or 0)
+            if 0 <= hour <= 23 and 0 <= minute <= 59:
+                out.add((hour, minute))
+    return sorted(out)
+
+
+def format_refresh_times(times: list[tuple[int, int]]) -> str:
+    return ", ".join(f"{h}h" if not m else f"{h}h{m:02d}" for h, m in times)
+
+
+def last_round(moment: datetime, times: list[tuple[int, int]]) -> datetime | None:
+    """Início da rodada de conferência mais recente (hoje ou ontem), no horário de Brasília."""
+    if not times:
+        return None
+    local = moment.astimezone(BRASILIA)
+    starts = [local.replace(hour=h, minute=m, second=0, microsecond=0) - timedelta(days=d) for d in (0, 1) for h, m in times]
+    return max(s for s in starts if s <= local)
+
+
+def school_refresh_times(db: Session) -> list[tuple[int, int]]:
+    from app.models.automation import AutomationRule
+    text = db.scalar(select(AutomationRule.school_refresh_times).order_by(AutomationRule.id).limit(1))
+    return parse_refresh_times(text)
+
+
+def next_refresh(db: Session, owner_id: int, times: list[tuple[int, int]] | None = None) -> Product | None:
+    """O próximo produto das listas deste perfil com preço vencido, reservado por alguns minutos.
+    Com horários fixos (6h, 11h, 16h…), vence tudo que foi lido antes do início da última rodada;
+    sem horários, vale o intervalo em horas de cada lista."""
     moment = now()
+    round_start = last_round(moment, times or [])
     candidates = db.execute(
         select(SchoolListOption, Product, SchoolList.refresh_hours)
         .join(SchoolListItem, SchoolListItem.id == SchoolListOption.item_id)
@@ -216,7 +254,8 @@ def next_refresh(db: Session, owner_id: int) -> Product | None:
         .order_by(Product.captured_at.asc().nullsfirst(), Product.id)).all()
     for option, product, hours in candidates:
         captured = aware(product.captured_at)
-        if captured is None or captured < moment - timedelta(hours=max(1, hours or 12)):
+        due_before = round_start if round_start is not None else moment - timedelta(hours=max(1, hours or 12))
+        if captured is None or captured < due_before:
             for other in db.scalars(select(SchoolListOption).where(SchoolListOption.product_id == product.id)):
                 other.refresh_claimed_at = moment
             db.commit()

@@ -162,3 +162,17 @@ def test_page_shows_the_listing_coupon_without_changing_the_total():
     assert option["coupon"] == "10% OFF com cupom" and option["price"] == 32.7
     page = service.render_page(detail)
     assert "10% OFF com cupom" in page and 'id="cupNote"' in page
+
+
+def test_mercado_pago_question_comes_before_the_list():
+    detail = {"school": "Colégio", "grade": "1º Ano", "year": 2027, "items": [
+        {"section": "coletivo", "name": "Polaseal", "requested": "1", "color": "", "options": [
+            {"label": "Econômica", "title": "Polaseal A4", "price": 17.59, "regular_price": 21.99, "price_note": "com saldo no Mercado Pago",
+             "original_price": None, "buy_qty": 1, "image_source_url": "https://http2.mlstatic.com/a.jpg", "affiliate_url": "https://meli.la/x",
+             "original_url": "https://www.mercadolivre.com.br/p/MLB1", "has_affiliate_link": True}]}]}
+    option = service.page_data(detail)["items"][0]["options"][0]
+    assert option["pay_kind"] == "mp" and option["pay_price"] == 17.59 and option["price"] == 21.99
+    page = service.render_page(detail)
+    # A pergunta fica antes das abas e da lista, com exemplos da própria lista e explicação.
+    assert page.index('id="mpGate"') < page.index('id="tabs"') < page.index('id="list"')
+    assert "Antes de ver a lista" in page and "Exemplos desta lista" in page and "Como eu uso esse desconto?" in page

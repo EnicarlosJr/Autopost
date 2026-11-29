@@ -52,6 +52,7 @@ class ProductBrief(BaseModel):
     price: float | None
     original_price: float | None
     price_note: str = ""
+    coupon: str = ""
     status: str
     captured_at: datetime | None = None
 

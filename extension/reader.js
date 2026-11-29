@@ -38,7 +38,7 @@ function readProductPage() {
     image_url: meta('og:image', 'twitter:image') || $('.ui-pdp-gallery__figure img')?.src || $('#landingImage')?.src || '',
     price: null, original_price: null, price_note: '', store: '',
     // Preço no cartão quando o destaque depende de Pix/Mercado Pago, condições lidas e disponibilidade.
-    regular_price: null, price_conditions: '', available: true,
+    regular_price: null, price_conditions: '', coupon: '', available: true,
   };
   const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
 
@@ -67,6 +67,14 @@ function readProductPage() {
     if (/cupom/i.test(area)) conditions.push('cupom disponível');
     if (/meli\s*(\+|mais)/i.test(area)) conditions.push('Meli+');
     result.price_conditions = conditions.join(' · ');
+    // Cupom do anúncio como aparece na pílula ("R$3.199 com Cupom", "10% OFF com Cupom",
+    // "Compre R$150 e ganhe R$10 OFF"). O texto escondido para leitores de tela ("Activaste el cupón") fica de fora.
+    const pill = $('.ui-vpp-coupons-awareness') || $('.ui-pdp-coupons');
+    if (pill) {
+      const copy = pill.cloneNode(true);
+      copy.querySelectorAll('.andes-visually-hidden, [aria-hidden="true"] svg').forEach(el => el.remove());
+      result.coupon = text(copy).replace(/ver cupons dispon[ií]veis/i, '').trim().slice(0, 200);
+    }
     result.store = 'Mercado Livre';
   }
   // Amazon

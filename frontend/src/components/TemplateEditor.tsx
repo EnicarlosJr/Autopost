@@ -8,6 +8,7 @@ type Variables = {line: Record<string, string>; inline: Record<string, string>; 
 // Layouts prontos. O #publi não entra aqui: ele é acrescentado no envio, sempre na primeira linha.
 const FOOTER = '_Preço e estoque podem mudar a qualquer momento._';
 export const TEMPLATE_PRESETS: [string, string][] = [
+  ['Dinâmico (muda com o produto)', `{chamada}\n\n*{titulo}*\n\n❌ De ~R$ {preco_de}~\n💸 Por *R$ {preco_por}*{desconto}\n{condicoes}\n\n🛒 Compre aqui: {link}\n\n${FOOTER}`],
   ['Direto ao ponto', '*{titulo}*\n💸 *R$ {preco_por}*{condicao}{desconto}\n👉 {link}'],
   ['Desconto em destaque', `🚨 *BAIXOU O PREÇO* 🚨\n\n*{titulo}*\n\nDe ~R$ {preco_de}~\nPor *R$ {preco_por}*{condicao}{desconto}\n\n🔗 {link}\n\n${FOOTER}`],
   ['Com a loja', `🛍️ *{titulo}*\n🏪 Vendido por {loja}\n\n❌ De ~R$ {preco_de}~\n✅ Por *R$ {preco_por}*{condicao}{desconto}\n\n👉 Garanta o seu: {link}\n\n${FOOTER}`],

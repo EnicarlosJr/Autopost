@@ -6,7 +6,15 @@ from pwdlib import PasswordHash
 
 password_hash = PasswordHash.recommended()
 JWT_ALGORITHM = "HS256"
-TOKEN_HOURS = 12
+DEFAULT_TOKEN_HOURS = 168  # 7 dias; o painel e a extensão renovam o login sozinhos antes de vencer
+
+def token_hours() -> int:
+    """Validade do login em horas (TOKEN_HOURS no .env). Valor inválido volta ao padrão de 7 dias."""
+    try:
+        hours = int(os.getenv("TOKEN_HOURS", ""))
+    except ValueError:
+        return DEFAULT_TOKEN_HOURS
+    return hours if 1 <= hours <= 24 * 90 else DEFAULT_TOKEN_HOURS
 
 def _secret() -> str:
     return os.getenv("JWT_SECRET", "")
@@ -21,7 +29,7 @@ def create_access_token(subject: str) -> str:
     secret = _secret()
     if len(secret) < 32:
         raise RuntimeError("JWT_SECRET must contain at least 32 characters")
-    expires = datetime.now(timezone.utc) + timedelta(hours=TOKEN_HOURS)
+    expires = datetime.now(timezone.utc) + timedelta(hours=token_hours())
     return jwt.encode({"sub": subject, "exp": expires}, secret, algorithm=JWT_ALGORITHM)
 
 def read_access_token(token: str) -> str | None:

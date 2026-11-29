@@ -6,7 +6,7 @@ import {isSearching, runDueCampaignSearch, runDueSchoolSearch, runDueSearch} fro
 import {syncCategories} from './catalog.js';
 import {isRefreshingLists, refreshNextListProduct} from './schoollists.js';
 import {isSending, nextSendIn, sendToWhatsApp, whatsappTab, __test_sendInWhatsApp} from './whatsapp.js';
-import {api, apiBase64} from './api.js';
+import {api, apiBase64, refreshTokenIfDue} from './api.js';
 
 // Usado pelos testes de ponta a ponta (tests_e2e) para exercitar o envio numa página simulada.
 globalThis.__autopostTest = {sendInWhatsApp: __test_sendInWhatsApp, generateAffiliateLink: __test_generateAffiliateLink};
@@ -20,6 +20,7 @@ chrome.runtime.onInstalled.addListener(ensureAlarm);
 chrome.runtime.onStartup.addListener(ensureAlarm);
 chrome.alarms.onAlarm.addListener(async alarm => {
   if (alarm.name !== ALARM) return;
+  await refreshTokenIfDue();
   const sent = await processQueueOnce();
   if (isSending() || sent?.sent) return;
   // Sem envio agora: prepara o link de afiliado da próxima publicação e, se não havia nada, roda as buscas.
@@ -98,7 +99,7 @@ async function handle(message, sender) {
     case 'token': {
       // O painel informa o login atual; o botão e a fila usam esse acesso.
       const {token} = message.payload || {};
-      if (token) await chrome.storage.local.set({apiToken: token});
+      if (token) await chrome.storage.local.set({apiToken: token, apiTokenRefreshedAt: Date.now()});
       else await chrome.storage.local.remove('apiToken');
       return {saved: Boolean(token)};
     }

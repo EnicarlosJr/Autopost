@@ -23,6 +23,10 @@ LINE_VARIABLES = {
     "link": "Link de compra (afiliado)",
     "loja": "Loja ou vendedor",
     "categoria": "Categoria do produto",
+    "chamada": 'Chamada que muda com o desconto: 40% ou mais = "🔥 OFERTA IMPERDÍVEL! 🔥", 15% a 39% = '
+               '"🔥 SUPER OFERTA! 🔥", menos que isso ou sem desconto = "🛍️ OFERTA"',
+    "condicoes": 'Uma linha para cada condição do produto, só as que valem: preço no Pix (e no cartão), '
+                 'conta no Mercado Pago (e o preço sem ela) e cupom do anúncio. Sem condições, a linha some',
     "cupom": 'Cupom do anúncio, como o Mercado Livre mostra: "10% OFF com cupom", "R$ 3.199 com cupom" '
              '(a linha some quando não há cupom)',
 }
@@ -65,6 +69,36 @@ def clean_coupon(text: str | None) -> str:
     return text if "cupom" in text.lower() else f"Cupom: {text}"
 
 
+def headline(discount: int | None) -> str:
+    """Chamada da oferta conforme o desconto real (nunca promete mais do que o preço mostra)."""
+    if discount and discount >= 40:
+        return "🔥 OFERTA IMPERDÍVEL! 🔥"
+    if discount and discount >= 15:
+        return "🔥 SUPER OFERTA! 🔥"
+    return "🛍️ OFERTA"
+
+
+def condition_lines(product: Product) -> str:
+    """Condições do produto, uma por linha, só as que existem (nada é inventado)."""
+    price = product.price
+    if price is None:
+        return ""
+    note = (getattr(product, "price_note", "") or "").strip()
+    regular = getattr(product, "regular_price", None)
+    other = f"R$ {_money(regular)}" if regular and regular > price else ""
+    lines = []
+    if is_mercado_pago(note):
+        lines.append("💳 Preço com conta no Mercado Pago" + (f" · Pix ou cartão: {other}" if other else ""))
+    elif "pix" in note.lower():
+        lines.append("💠 Preço no Pix" + (f" · No cartão: {other}" if other else ""))
+    elif note:
+        lines.append(f"💳 Preço {note}")
+    coupon = clean_coupon(getattr(product, "coupon", ""))
+    if coupon:
+        lines.append(f"🎟️ {coupon} (ative no anúncio)")
+    return "\n".join(lines)
+
+
 def unknown_variables(template: str) -> list[str]:
     return sorted({name for name in _PLACEHOLDER.findall(template) if name not in VARIABLES})
 
@@ -87,6 +121,8 @@ def _values(product: Product) -> dict[str, str]:
         "loja": (product.store or "").strip(),
         "categoria": (product.category or "").strip(),
         "cupom": clean_coupon(getattr(product, "coupon", "")),
+        "chamada": headline(discount) if price is not None else "",
+        "condicoes": condition_lines(product),
         "condicao": condition,
         "preco_sem_mp": without_mp,
         "desconto": f" ({discount}% OFF)" if discount else "",

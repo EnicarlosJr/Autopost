@@ -1,5 +1,6 @@
 from app.publications.messages import (
     clean_coupon,
+    render_template,
     discount_percent,
     is_legacy_offer_text,
     normalize_offer_text,
@@ -69,3 +70,19 @@ def test_coupon_text_is_cleaned():
     assert clean_coupon("  10% OFF   com Cupom ") == "10% OFF com cupom"
     assert clean_coupon("Compre R$150 e ganhe R$10 OFF") == "Cupom: Compre R$150 e ganhe R$10 OFF"
     assert clean_coupon("") == ""
+
+DYNAMIC = "{chamada}\n\n*{titulo}*\n\n❌ De ~R$ {preco_de}~\n💸 Por R$ {preco_por}{desconto}\n{condicoes}\n\n🛒 {link}"
+
+def test_dynamic_template_follows_each_product():
+    pix = Product(title="Notebook", price=3399, original_price=5855, price_note="no Pix", regular_price=3899,
+                  coupon="R$3.199 com Cupom", affiliate_url="https://meli.la/a")
+    assert render_template(DYNAMIC, pix) == (
+        "🔥 OFERTA IMPERDÍVEL! 🔥\n\n*Notebook*\n\n❌ De ~R$ 5.855,00~\n💸 Por R$ 3.399,00 (41% OFF)\n"
+        "💠 Preço no Pix · No cartão: R$ 3.899,00\n🎟️ R$3.199 com cupom (ative no anúncio)\n\n🛒 https://meli.la/a")
+    plain = Product(title="Cafeteira", price=80, affiliate_url="https://meli.la/b")
+    assert render_template(DYNAMIC, plain) == "🛍️ OFERTA\n\n*Cafeteira*\n\n💸 Por R$ 80,00\n\n🛒 https://meli.la/b"
+    mp = Product(title="Fone", price=21.99, original_price=25.99, price_note="com saldo no Mercado Pago",
+                 regular_price=24.5, affiliate_url="https://meli.la/c")
+    text = render_template(DYNAMIC, mp)
+    assert text.startswith("🔥 SUPER OFERTA! 🔥")
+    assert "💳 Preço com conta no Mercado Pago · Pix ou cartão: R$ 24,50" in text

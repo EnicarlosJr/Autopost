@@ -435,3 +435,12 @@ def auto_approve(db: Session, search: Search) -> dict:
                                                  Listing.matches.is_(True))
                            .order_by(Listing.score.desc(), Listing.id).limit(max(1, search.max_per_run))))
     return approve(db, best)
+
+
+def group_niche_ids(schedule) -> list[int]:
+    """Nichos ligados ao grupo (ids), sem valores inválidos."""
+    try:
+        values = json.loads(getattr(schedule, "niche_ids", None) or "[]")
+    except ValueError:
+        return []
+    return [int(v) for v in values if str(v).isdigit()] if isinstance(values, list) else []

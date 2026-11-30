@@ -159,12 +159,12 @@ export default function CampaignsPage() {
           <Collapse in={expanded} unmountOnExit>
             <Box sx={{px: 2, pb: 2, pt: .5, borderTop: `1px solid ${tokens.line}`}}>
               <Stack direction="row" gap={1} flexWrap="wrap" my={1.5}>
-                {can.schedule && <Button size="small" variant="contained" startIcon={<PlayIcon/>} disabled={busy === c.id} onClick={() => navigate(`/campaigns/${c.id}/edit?step=6`)}>Revisar e agendar</Button>}
+                {can.schedule && <Button size="small" variant="contained" startIcon={<PlayIcon/>} disabled={busy === c.id} onClick={() => navigate(`/campaigns/${c.id}/edit?step=4`)}>Revisar e agendar</Button>}
                 {can.pause && <Tooltip title="Segura os anúncios que ainda não saíram. Nada é perdido."><Button size="small" variant="outlined" startIcon={<PauseIcon/>} disabled={busy === c.id} onClick={() => act(c, 'pause', 'Campanha pausada.')}>Pausar</Button></Tooltip>}
                 {can.resume && <Tooltip title="Replaneja a partir de agora o que ainda não foi enviado."><Button size="small" variant="contained" startIcon={<PlayIcon/>} disabled={busy === c.id} onClick={() => act(c, 'resume', 'Campanha retomada.')}>Retomar</Button></Tooltip>}
                 {can.edit && <Button size="small" startIcon={<EditIcon/>} component={Link} to={`/campaigns/${c.id}/edit`}>Editar</Button>}
-                {can.edit && <Button size="small" startIcon={<SearchIcon/>} component={Link} to={`/campaigns/${c.id}/edit?step=2`}>Fazer nova busca</Button>}
-                {can.edit && <Button size="small" startIcon={<AddIcon/>} component={Link} to={`/campaigns/${c.id}/edit?step=3`}>Ver produtos</Button>}
+                {can.edit && <Button size="small" startIcon={<SearchIcon/>} component={Link} to={`/campaigns/${c.id}/edit?step=1`}>Fazer nova busca</Button>}
+                {can.edit && <Button size="small" startIcon={<AddIcon/>} component={Link} to={`/campaigns/${c.id}/edit?step=2`}>Ver produtos</Button>}
                 <Tooltip title="Cria um rascunho com a mesma configuração."><Button size="small" startIcon={<CopyIcon/>} disabled={busy === c.id} onClick={() => act(c, 'duplicate', '')}>Duplicar</Button></Tooltip>
                 {can.cancel && <Button size="small" color="error" startIcon={<StopIcon/>} disabled={busy === c.id}
                   onClick={async () => { if (await confirm.ask('Cancelar campanha?', `Os ${c.pending} anúncio(s) que ainda não saíram serão cancelados. O que já foi enviado continua no histórico.`, 'Cancelar campanha')) act(c, 'cancel', 'Campanha cancelada.'); }}>Cancelar</Button>}

@@ -29,7 +29,7 @@ export type CampaignPlan = {
 
 export type CampaignOptions = {
   categories: {name: string; count: number}[]; tags: {name: string; count: number}[]; uncategorized: number;
-  groups: {name: string; active: boolean; categories: string[]; ml_categories?: OfficialCategory[]}[];
+  groups: {name: string; active: boolean; categories: string[]; ml_categories?: OfficialCategory[]; niche_ids?: number[]}[];
 };
 
 export type OfficialCategory = {id: string; include_children: boolean; name?: string; path?: string; is_leaf?: boolean; active?: boolean};

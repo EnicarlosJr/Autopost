@@ -51,7 +51,7 @@ export default function ProductsPage() {
     try {
       const r = await inBatches(sel.ids, chunk => api.post(`/campaigns/${id}/products`, {product_ids: chunk}), 500);
       setBulkDialog(null); sel.clear();
-      navigate(`/campaigns/${id}/edit?step=3`, {state: {notice: `${r.added ?? 0} produto(s) adicionado(s)${r.skipped ? `, ${r.skipped} já estavam na campanha` : ''}.`}});
+      navigate(`/campaigns/${id}/edit?step=2`, {state: {notice: `${r.added ?? 0} produto(s) adicionado(s)${r.skipped ? `, ${r.skipped} já estavam na campanha` : ''}.`}});
     } catch (e) { setError(apiError(e, 'Não foi possível adicionar à campanha.')); }
   };
   const [bulkAdd, setBulkAdd] = useState<string[]>([]), [bulkRemove, setBulkRemove] = useState<string[]>([]);

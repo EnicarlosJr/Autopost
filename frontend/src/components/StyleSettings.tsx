@@ -37,7 +37,7 @@ export default function StyleSettings() {
     <Loading show={loading}/>
     {settings && <Stack gap={2.5}>
       <Alert severity="info">Este é o padrão do perfil. As campanhas usam este padrão, a menos que você personalize a mensagem e a foto na própria campanha
-        (etapa Regras de automação). A identificação de publicidade vale sempre, inclusive nas campanhas personalizadas.</Alert>
+        (etapa Envio). A identificação de publicidade vale sempre, inclusive nas campanhas personalizadas.</Alert>
 
       <Card><CardContent>
         <Typography variant="h6" component="h2" mb={.5}>Identificação de publicidade</Typography>

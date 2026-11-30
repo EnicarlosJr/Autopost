@@ -6,7 +6,7 @@ import {api, apiError} from '../services/api';
 import type {Niche} from '../types/catalog';
 import CampaignSearchPanel from '../components/CampaignSearchPanel';
 import ProductPickerDialog from '../components/ProductPickerDialog';
-import CategoryTree, {OfficialChip} from '../components/CategoryTree';
+import {OfficialChip} from '../components/CategoryTree';
 import {PriceTag} from '../components/Ui';
 import type {Campaign, CampaignConfig, CampaignOptions, CampaignPlan, CampaignProductRow, GroupSet, GroupTarget, OfficialCategory} from '../types/campaign';
 import {dateTime, duration, rhythm, strategyLabel, WEEKDAYS} from '../campaignLabels';
@@ -18,7 +18,7 @@ import {PageHeader} from '../components/Ui';
 import {SearchIcon} from '../components/Icons';
 import {display, tokens} from '../theme';
 
-const STEPS = ['Informações', 'Nichos e categorias', 'Busca de produtos', 'Seleção dos produtos', 'Grupos de destino', 'Regras de automação', 'Revisão'];
+const STEPS = ['Grupos', 'Buscar produtos', 'Produtos escolhidos', 'Envio', 'Revisão'];
 const EMPTY: CampaignConfig = {name: '', niche_ids: [], ml_categories: [], include_keywords: [], exclude_keywords: [], product_ids: [], categories: [], exclude_categories: [], tags: [], tag_mode: 'any', exclude_tags: [],
   include_uncategorized: false, min_discount: 0, groups: [], strategy: 'balanced', total_limit: 20, block_size: 1, interval_minutes: 5,
   interval_max_minutes: 0, start_at: null, start_hour: 8, end_hour: 22, weekdays: [0, 1, 2, 3, 4, 5, 6], daily_limit: 0, pause_every: 0, pause_minutes: 0,
@@ -138,8 +138,17 @@ export default function CampaignEditor() {
     return [...names.values()];
   }, [options.groups, config.groups]);
   const visibleGroups = allGroups.filter(g => g.name.toLocaleLowerCase().includes(groupQuery.toLocaleLowerCase()));
-  const toggleGroup = (name: string) => set({groups: selected.has(name) ? config.groups.filter(g => g.group !== name)
-    : [...config.groups, {group: name, limit: 0, categories: []}]});
+  /** Marcar um grupo traz os nichos dele; desmarcar tira os nichos que só ele usava. */
+  const nichesOf = (names: string[]) => [...new Set(options.groups.filter(g => names.includes(g.name)).flatMap(g => g.niche_ids || []))];
+  const setGroups = (groups: GroupTarget[]) => {
+    const before = nichesOf(config.groups.map(g => g.group)), after = nichesOf(groups.map(g => g.group));
+    const kept = config.niche_ids.filter(id => !before.includes(id) || after.includes(id));
+    const added = after.filter(id => !kept.includes(id) && niches.some(n => n.id === id));
+    set({groups});
+    if (added.length || kept.length !== config.niche_ids.length) applyNiches([...kept, ...added], groups);
+  };
+  const toggleGroup = (name: string) => setGroups(selected.has(name) ? config.groups.filter(g => g.group !== name)
+    : [...config.groups, {group: name, limit: 0, categories: []}]);
   const patchGroup = (name: string, patch: Partial<GroupTarget>) => set({groups: config.groups.map(g => g.group === name ? {...g, ...patch} : g)});
   const addGroup = () => { const name = newGroup.trim(); if (name && !selected.has(name)) set({groups: [...config.groups, {group: name, limit: 0, categories: []}]}); setNewGroup(''); };
   const categoryNames = [...options.categories, ...options.tags];
@@ -168,16 +177,17 @@ export default function CampaignEditor() {
     } catch (e) { setError(apiError(e, 'Não foi possível salvar o rascunho.')); return null; }
   };
   const goTo = async (next: number) => {
-    if (next >= 2 && !campaignId && !await ensureSaved()) return;
+    if (next >= 1 && !campaignId && !await ensureSaved()) return;
     setStep(next);
   };
-  const applyNiches = async (ids: number[]) => {
+  const applyNiches = async (ids: number[], groups?: GroupTarget[]) => {
+    if (!ids.length) { set({niche_ids: [], ...(groups ? {groups} : {})}); return; }
     try {
       const r = await api.get(`/campaigns/${campaignId ?? 0}/niche-defaults`, {params: {niche_ids: ids.join(',')}});
       // As palavras-chave ficam no nicho: a busca por nicho usa as de cada um (até 10 por busca).
       // Copiar todas para a campanha misturava os nichos e passava do limite com vários nichos juntos.
       const merged = new Map(config.ml_categories.map(c => [c.id, c])); (r.data.categories as OfficialCategory[]).forEach(c => merged.set(c.id, c));
-      set({niche_ids: ids, ml_categories: [...merged.values()]});
+      set({niche_ids: ids, ml_categories: [...merged.values()], ...(groups ? {groups} : {})});
     } catch (e) { setError(apiError(e, 'Não foi possível aplicar o nicho.')); }
   };
   const removeProducts = async (ids: number[]) => {
@@ -220,30 +230,6 @@ export default function CampaignEditor() {
     </>}
   </Stack>;
 
-  const infoStep = <Stack gap={2}>
-    <TextField label="Nome da campanha" value={config.name} onChange={e => set({name: e.target.value})} placeholder="Floripa Teste" autoFocus/>
-    <Typography variant="body2" color="text.secondary">Cada campanha tem seus próprios produtos, categorias, grupos e regras. Nada é enviado até a confirmação na revisão.</Typography>
-  </Stack>;
-
-  const nicheStep = <Stack gap={2.5}>
-    <Box>
-      <Typography fontWeight={600} mb={.5}>Nichos salvos no seu perfil</Typography>
-      <Typography variant="body2" color="text.secondary" mb={1.5}>Marque os nichos desta campanha. Na próxima etapa, cada nicho vira uma busca com as próprias palavras,
-        categorias e público. Mudanças aqui não alteram o nicho salvo.</Typography>
-      {niches.length ? <Stack direction="row" gap={.75} flexWrap="wrap">{niches.map(n => { const on = config.niche_ids.includes(n.id);
-        return <Chip key={n.id} label={`${n.favorite ? '★ ' : ''}${n.name}`} color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'}
-          onClick={() => on ? set({niche_ids: config.niche_ids.filter(x => x !== n.id)}) : applyNiches([...config.niche_ids, n.id])}/>; })}</Stack>
-        : <Typography variant="body2" color="text.secondary">Nenhum nicho salvo. Crie em <Link to="/profile">Meu perfil</Link> ou escolha as categorias abaixo.</Typography>}
-    </Box>
-    <Box>
-      <Typography fontWeight={600} mb={1}>Categorias oficiais da campanha</Typography>
-      <CategoryTree selected={config.ml_categories} onChange={v => set({ml_categories: v})} height={320}/>
-    </Box>
-    <MultiPick label="Palavras-chave da campanha" value={config.include_keywords} onChange={v => set({include_keywords: v})} options={[]}
-      helper="Sugeridas como palavras de busca na próxima etapa."/>
-    <MultiPick label="Palavras excluídas" value={config.exclude_keywords} onChange={v => set({exclude_keywords: v})} options={[]}/>
-  </Stack>;
-
   const searchStep = campaignId ? <CampaignSearchPanel campaignId={campaignId} onAdded={() => loadProducts(campaignId)}
     niches={niches} chosenNiches={config.niche_ids} onChooseNiches={ids => set({niche_ids: ids})}
     defaults={{niche_id: config.niche_ids[0] ?? null, niche_name: niches.find(n => n.id === config.niche_ids[0])?.name ?? '',
@@ -255,7 +241,7 @@ export default function CampaignEditor() {
     <Stack direction={{xs: 'column', sm: 'row'}} justifyContent="space-between" gap={1} alignItems={{sm: 'center'}}>
       <Typography>{products.length} produto(s) nesta campanha.</Typography>
       <Stack direction="row" gap={1}>
-        <Button onClick={() => goTo(2)}>Fazer outra busca</Button>
+        <Button onClick={() => goTo(1)}>Fazer outra busca</Button>
         <Button variant="outlined" disabled={!campaignId} onClick={() => setPicking(true)}>Escolher dos meus produtos</Button>
       </Stack>
     </Stack>
@@ -263,7 +249,7 @@ export default function CampaignEditor() {
       <SelectAll total={products.length} selected={removing.length} onAll={() => setRemoving(products.map(p => p.product_id))} onNone={() => setRemoving([])}/>
       <Button color="error" disabled={!removing.length} onClick={() => removeProducts(removing)}>Remover {removing.length || ''} da campanha</Button>
     </Stack>}
-    {!products.length ? <Alert severity="info">Nenhum produto ainda. Use a etapa Busca de produtos ou "Escolher dos meus produtos" para pegar os que você já tem cadastrados.</Alert>
+    {!products.length ? <Alert severity="info">Nenhum produto ainda. Use a etapa Buscar produtos ou "Escolher dos meus produtos" para pegar os que você já tem cadastrados.</Alert>
       : <Card variant="outlined" sx={{maxHeight: 480, overflow: 'auto'}}>{products.map(p =>
         <Stack key={p.product_id} direction="row" gap={1.5} alignItems="center" sx={{p: 1.25, borderBottom: `1px solid ${tokens.line}`}}>
           <Checkbox checked={removing.includes(p.product_id)} onChange={() => setRemoving(r => r.includes(p.product_id) ? r.filter(x => x !== p.product_id) : [...r, p.product_id])}
@@ -288,7 +274,7 @@ export default function CampaignEditor() {
 
   const applySet = (s: GroupSet) => {
     const have = new Set(config.groups.map(g => g.group));
-    set({groups: [...config.groups, ...s.groups.filter(g => !have.has(g)).map(g => ({group: g, limit: 0, categories: []}))]});
+    setGroups([...config.groups, ...s.groups.filter(g => !have.has(g)).map(g => ({group: g, limit: 0, categories: []}))]);
   };
   const saveSet = async () => {
     const name = setName.trim(); if (!name || !config.groups.length) return;
@@ -299,29 +285,26 @@ export default function CampaignEditor() {
       setSetName(''); loadSets();
     } catch (e) { setError(apiError(e, 'Não foi possível salvar o conjunto.')); }
   };
-  const groupsStep = <Stack gap={2.5}>
-    <Box>
-      <Typography fontWeight={600} mb={.5}>Conjuntos de grupos</Typography>
-      {sets.length ? <Stack direction="row" gap={.75} flexWrap="wrap" mb={1}>{sets.map(s =>
-        <Tooltip key={s.id} title={s.groups.join(', ')}><Chip label={`${s.name} (${s.groups.length})`} variant="outlined" onClick={() => applySet(s)}/></Tooltip>)}</Stack>
-        : <Typography variant="body2" color="text.secondary" mb={1}>Nenhum conjunto salvo. Selecione os grupos abaixo e salve como conjunto para reaproveitar.</Typography>}
-      <Stack direction="row" gap={1}>
-        <TextField size="small" label="Salvar seleção como conjunto" placeholder="Floripa" value={setName} onChange={e => setSetName(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && saveSet()} sx={{flex: 1, maxWidth: 360}}/>
-        <Button onClick={saveSet} disabled={!setName.trim() || !config.groups.length}>Salvar conjunto</Button>
-      </Stack>
-    </Box>
-    <TextField select label="Estratégia de distribuição" value={config.strategy} onChange={e => set({strategy: e.target.value as CampaignConfig['strategy']})}
-      helperText={strategyLabel[config.strategy][1]}>
+  const distribution = <Stack direction={{xs: 'column', sm: 'row'}} gap={2}>
+    <TextField select label="Distribuição entre os grupos" value={config.strategy} onChange={e => set({strategy: e.target.value as CampaignConfig['strategy']})}
+      helperText={strategyLabel[config.strategy][1]} sx={{flex: 1}}>
       {Object.entries(strategyLabel).map(([k, [label]]) => <MenuItem key={k} value={k}>{label}</MenuItem>)}
     </TextField>
-    <TextField label="Total de anúncios da campanha" type="number" value={config.total_limit} sx={{maxWidth: 260}}
-      onChange={e => set({total_limit: Math.min(500, int(e.target.value, 1))})} helperText="Soma de todas as mensagens, em todos os grupos."/>
+    <TextField label="Total de anúncios" type="number" value={config.total_limit} sx={{width: {sm: 200}}}
+      onChange={e => set({total_limit: Math.min(500, int(e.target.value, 1))})} helperText="Somando todos os grupos."/>
+  </Stack>;
+  const groupsStep = <Stack gap={2.5}>
+    <TextField label="Nome da campanha" value={config.name} onChange={e => set({name: e.target.value})} placeholder="Casa · semana 48" autoFocus={!id}/>
+    {sets.length > 0 && <Box>
+      <Typography fontWeight={600} mb={.75}>Conjuntos de grupos</Typography>
+      <Stack direction="row" gap={.75} flexWrap="wrap">{sets.map(s =>
+        <Tooltip key={s.id} title={s.groups.join(', ')}><Chip label={`${s.name} (${s.groups.length})`} variant="outlined" onClick={() => applySet(s)}/></Tooltip>)}</Stack>
+    </Box>}
     <Box>
       <Stack direction={{xs: 'column', sm: 'row'}} gap={1} alignItems={{sm: 'center'}} justifyContent="space-between" mb={1}>
         <SelectAll total={visibleGroups.length} selected={visibleGroups.filter(g => selected.has(g.name)).length}
-          onAll={() => set({groups: [...config.groups, ...visibleGroups.filter(g => !selected.has(g.name) && g.active).map(g => ({group: g.name, limit: 0, categories: []}))]})}
-          onNone={() => set({groups: config.groups.filter(g => !visibleGroups.some(v => v.name === g.group))})} label="Selecionar todos"/>
+          onAll={() => setGroups([...config.groups, ...visibleGroups.filter(g => !selected.has(g.name) && g.active).map(g => ({group: g.name, limit: 0, categories: []}))])}
+          onNone={() => setGroups(config.groups.filter(g => !visibleGroups.some(v => v.name === g.group)))} label="Selecionar todos"/>
         <TextField size="small" placeholder="Buscar grupo" value={groupQuery} onChange={e => setGroupQuery(e.target.value)}
           InputProps={{startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small"/></InputAdornment>}}/>
       </Stack>
@@ -334,6 +317,7 @@ export default function CampaignEditor() {
             <Stack direction={{xs: 'column', sm: 'row'}} gap={1} alignItems={{sm: 'center'}}>
               <FormControlLabel sx={{flex: 1, minWidth: 0, mr: 0}} control={<Checkbox checked={on} disabled={!g.active && !on} onChange={() => toggleGroup(g.name)}/>}
                 label={<Box><Typography fontWeight={600} fontSize={14.5}>{g.name}{!g.active && ' (inativo)'}</Typography>
+                  <Typography variant="caption" color="text.secondary">{(g.niche_ids || []).map(i => niches.find(n => n.id === i)?.name).filter(Boolean).join(', ') || 'Sem nichos'}</Typography>
                   {config.strategy === 'category' && <Typography variant="caption">{[...(g.ml_categories || []).map(c => c.name || c.id), ...g.categories].join(', ') || 'Sem categorias no cadastro do grupo'}</Typography>}</Box>}/>
               {!g.active && <Tooltip title="Desligado em Grupos. Ativar faz o grupo voltar a receber campanhas.">
                 <Button size="small" variant="outlined" onClick={() => activateGroup(g.name)}>Ativar e usar</Button></Tooltip>}
@@ -350,10 +334,12 @@ export default function CampaignEditor() {
                 onChange={v => patchGroup(g.name, {categories: v})}/></Box>}
           </Box>; })}
       </Card>
-      <Stack direction="row" gap={1} mt={1.5}>
+      <Stack direction={{xs: 'column', sm: 'row'}} gap={1} mt={1.5}>
         <TextField size="small" label="Adicionar grupo pelo nome exato" value={newGroup} onChange={e => setNewGroup(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && addGroup()} sx={{flex: 1}}/>
         <Button onClick={addGroup} disabled={!newGroup.trim()}>Adicionar</Button>
+        {config.groups.length > 1 && <TextField size="small" label="Salvar seleção como conjunto" value={setName} onChange={e => setSetName(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && saveSet()} sx={{flex: 1}} InputProps={{endAdornment: <Button size="small" onClick={saveSet} disabled={!setName.trim()}>Salvar</Button>}}/>}
       </Stack>
       {config.strategy === 'category' && <Typography variant="body2" color="text.secondary" mt={1}>As categorias de cada grupo ficam em <Link to="/groups">Grupos</Link>.</Typography>}
     </Box>
@@ -396,6 +382,7 @@ export default function CampaignEditor() {
     return {count, patch};
   })();
   const rhythmStep = <Stack gap={2.5}>
+    {distribution}
     {sendModeBox}
     <Box>
       <Typography fontWeight={600} mb={1}>Ritmo</Typography>
@@ -478,7 +465,7 @@ export default function CampaignEditor() {
     </Box>}
   </Stack>;
 
-  const blocking = step === 0 ? stepErrors[0] : step === 3 ? stepErrors[1] : step === 4 ? stepErrors[2] : step === 6 ? stepErrors.find(Boolean) : '';
+  const blocking = step === 0 ? stepErrors[0] || stepErrors[2] : step === 2 ? stepErrors[1] : step === 4 ? stepErrors.find(Boolean) : '';
   return <>
     <PageHeader title={id ? 'Editar campanha' : 'Nova campanha'} description={status === 'paused' ? 'Ao agendar de novo, o que ainda não saiu é replanejado a partir de agora.' : 'Nada é enviado até você confirmar na revisão.'}
       actions={<Button component={Link} to="/campaigns">Voltar para campanhas</Button>}/>
@@ -493,13 +480,13 @@ export default function CampaignEditor() {
     <Box sx={{display: 'grid', gap: 3, gridTemplateColumns: {xs: '1fr', md: 'minmax(0, 1fr) 320px'}, alignItems: 'start'}}>
       <Card sx={{p: {xs: 2, md: 3}}}>
         <Typography variant="h5" component="h2" mb={2.5}>{STEPS[step]}</Typography>
-        {[infoStep, nicheStep, searchStep, selectionStep, groupsStep, rhythmStep, reviewStep][step]}
+        {[groupsStep, searchStep, selectionStep, rhythmStep, reviewStep][step]}
         <Stack direction="row" justifyContent="space-between" gap={1} mt={4} flexWrap="wrap">
           <Button disabled={step === 0} onClick={() => setStep(s => s - 1)}>Voltar</Button>
           <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
             {blocking && <Typography variant="body2" color="error.main">{blocking}</Typography>}
             <Button variant="outlined" disabled={saving || !config.name.trim()} onClick={() => save(false)}>Salvar rascunho</Button>
-            {step < 6 ? <Button variant="contained" disabled={Boolean(blocking)} onClick={() => goTo(step + 1)}>Continuar</Button>
+            {step < STEPS.length - 1 ? <Button variant="contained" disabled={Boolean(blocking)} onClick={() => goTo(step + 1)}>Continuar</Button>
               : <Button variant="contained" disabled={saving || planning || Boolean(blocking)} onClick={() => save(true)}>
                 {saving ? 'Agendando…' : `Agendar ${plan?.messages ?? 0} anúncio(s)`}</Button>}
           </Stack>

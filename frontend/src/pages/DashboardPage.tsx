@@ -21,8 +21,8 @@ function Timeline({items, ready}: {items: Publication[]; ready: Publication[]}) 
   const rows = [...ready.map(p => ({p, when: null as string | null})), ...items.map(p => ({p, when: p.scheduled_at}))];
   if (!rows.length) return <Box sx={{py: 5, textAlign: 'center'}}>
     <Typography fontWeight={600}>Nada programado para sair.</Typography>
-    <Typography color="text.secondary" mt={.5} mb={2}>Aprove achados para eles entrarem na agenda do grupo.</Typography>
-    <Button variant="outlined" component={Link} to="/listings">Ver achados</Button>
+    <Typography color="text.secondary" mt={.5} mb={2}>Busque as ofertas de um grupo e monte uma campanha com as melhores.</Typography>
+    <Button variant="outlined" component={Link} to="/radar">Ver ofertas do dia</Button>
   </Box>;
   let lastDay = '';
   return <Box component="ol" sx={{listStyle: 'none', m: 0, p: 0}}>
@@ -74,12 +74,18 @@ export default function DashboardPage() {
     } catch (e) { setError(apiError(e, 'Não foi possível carregar o resumo do dia.')); }
   }, []);
   useEffect(() => { load(); extensionStatus().then(setExt); const t = setInterval(load, 20000); return () => clearInterval(t); }, [load]);
+  const actions = ([[stats.failed, 'Envios com falha', '/queue?tab=failed', 'alert'],
+    [stats.awaiting_approval, 'Publicações aguardando aprovação', '/queue?tab=awaiting_approval', undefined],
+    [pending, 'Achados para aprovar', '/listings', 'deal'],
+    [stats.needs_review, 'Produtos para revisar', '/products?status=needs_review', undefined],
+    [stats.awaiting_browser, 'Produtos aguardando leitura', '/products?status=awaiting_browser', undefined],
+  ] as [number | undefined, string, string, 'alert' | 'deal' | undefined][]).filter(([n]) => (n ?? 0) > 0);
   const today = new Date().toLocaleDateString('pt-BR', {weekday: 'long', day: 'numeric', month: 'long'});
 
   return <>
     <PageHeader title="Hoje" description={today.charAt(0).toUpperCase() + today.slice(1)}
-      actions={<><Button variant="outlined" component={Link} to="/searches">Buscas</Button>
-        <Button variant="contained" component={Link} to="/listings">Aprovar achados{pending ? ` (${pending})` : ''}</Button></>}/>
+      actions={<><Button variant="outlined" component={Link} to="/campaigns/new">Nova campanha</Button>
+        <Button variant="contained" component={Link} to="/radar">Ofertas do dia</Button></>}/>
     <Feedback error={error} onRetry={load} onClose={() => setError('')}/>
     {ext === null && <Alert severity="warning" sx={{mb: 3}}>A extensão do Autopost não respondeu neste Chrome. Sem ela não há busca no Mercado Livre
       nem envio pelo WhatsApp. Instale a pasta "extension" em chrome://extensions e aperte F5.</Alert>}
@@ -95,11 +101,9 @@ export default function DashboardPage() {
       <Stack gap={3}>
         <Card>
           <Typography variant="h5" component="h2" sx={{px: 2.5, pt: 2.5, pb: 1.5}}>Pede sua ação</Typography>
-          <ActionRow count={pending} label="Achados para aprovar" to="/listings" tone="deal"/>
-          <ActionRow count={stats.awaiting_approval} label="Publicações aguardando aprovação" to="/queue?tab=awaiting_approval"/>
-          <ActionRow count={stats.failed} label="Envios com falha" to="/queue?tab=failed" tone="alert"/>
-          <ActionRow count={stats.needs_review} label="Produtos para revisar" to="/products?status=needs_review"/>
-          <ActionRow count={stats.awaiting_browser} label="Produtos aguardando leitura" to="/products?status=awaiting_browser"/>
+          {/* Só o que tem algo a fazer; sem pendências, uma linha só. */}
+          {actions.map(([n, label, to, tone]) => <ActionRow key={to} count={n} label={label} to={to} tone={tone}/>)}
+          {!actions.length && <Typography sx={{px: 2.5, py: 2, borderTop: `1px solid ${tokens.line}`}} color="text.secondary">Tudo em dia. Nada esperando por você.</Typography>}
         </Card>
         <Stack direction="row" gap={3} px={.5}>
           {([['Enviadas', stats.sent], ['Agendadas', stats.scheduled], ['Produtos', stats.total_products]] as [string, number | undefined][]).map(([label, value]) =>

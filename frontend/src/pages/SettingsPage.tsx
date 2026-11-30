@@ -10,7 +10,8 @@ import {MultiPick, useConfirm} from '../components/Bulk';
 import {GroupPicker} from '../components/Fields';
 const MARKETPLACES = ['Mercado Livre', 'Amazon', 'Magalu', 'Shopee'].map(name => ({name}));
 
-export default function SettingsPage() {
+/** Automação dos produtos cadastrados e histórico do worker. `embedded`: aba do Meu perfil (sem o cabeçalho). */
+export default function SettingsPage({embedded = false}: {embedded?: boolean}) {
   const [settings, setSettings] = useState<Settings | null>(null), [logs, setLogs] = useState<Log[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<{name: string; count?: number}[]>([]);
   const confirm = useConfirm();
@@ -41,7 +42,7 @@ export default function SettingsPage() {
   };
 
   return <>
-    <PageHeader title="Configurações" description="Como os produtos cadastrados viram publicações e o histórico do worker."/>
+    {!embedded && <PageHeader title="Configurações" description="Como os produtos cadastrados viram publicações e o histórico do worker."/>}
     <Feedback error={error} notice={notice} onRetry={error ? load : undefined} onClose={() => { setError(''); setNotice(''); }}/>
     <Loading show={loading}/>
     {settings && <>
@@ -76,13 +77,13 @@ export default function SettingsPage() {
         </Box>
       </CardContent></Card>
 
-      <Alert severity="info" sx={{mb: 3}} action={<Button color="inherit" size="small" component={Link} to="/profile?tab=style">Abrir</Button>}>
-        O modelo da mensagem, a identificação de publicidade (#publi), a marca d'água e a forma de envio das ofertas avulsas ficam em Meu perfil, aba Mensagem e foto.</Alert>
+      {!embedded && <Alert severity="info" sx={{mb: 3}} action={<Button color="inherit" size="small" component={Link} to="/profile?tab=style">Abrir</Button>}>
+        O modelo da mensagem, a identificação de publicidade (#publi), a marca d'água e a forma de envio das ofertas avulsas ficam em Meu perfil, aba Mensagem e foto.</Alert>}
       <Box mb={4}><Button variant="contained" onClick={save}>Salvar configurações</Button></Box>
     </>}
 
     <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
-      <Typography variant="h6">Histórico do worker</Typography>
+      <Typography variant="h6">Histórico do processamento</Typography>
       <Stack direction="row" gap={1}><Button onClick={loadLogs}>Atualizar</Button><Button color="error" disabled={!logs.length} onClick={clearLogs}>Limpar histórico</Button></Stack>
     </Stack>
     <Card sx={{overflowX: 'auto'}}><Table size="small">

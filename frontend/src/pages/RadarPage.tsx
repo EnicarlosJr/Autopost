@@ -1,13 +1,14 @@
 // Ofertas do dia: o radar roda as buscas de todos os nichos sozinho e mostra as ofertas com o termômetro de preço
 // (menor preço em 30 dias, abaixo da média, desconto de vitrine) e o que mudou desde ontem.
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {Link, useNavigate} from 'react-router-dom';
+import {Link, useLocation, useNavigate, useSearchParams} from 'react-router-dom';
 import {Alert, Box, Button, Card, Checkbox, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, LinearProgress,
   MenuItem, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography} from '@mui/material';
 import {api, apiError} from '../services/api';
 import {runSearches} from '../services/sender';
 import type {Campaign} from '../types/campaign';
 import type {Niche} from '../types/catalog';
+import type {GroupSchedule} from '../types/search';
 import {Empty, Feedback, Loading} from '../components/Feedback';
 import {Meta, PageHeader, PaymentNote, PriceTag} from '../components/Ui';
 import {BulkBar, SelectAll, useSelection} from '../components/Bulk';
@@ -56,7 +57,7 @@ function Thermometer({o}: {o: RadarOffer}) {
 }
 
 function SettingsCard({niches, settings, onSaved, onError}: {niches: Niche[]; settings: Settings; onSaved: (s: Settings, m: string) => void; onError: (m: string) => void}) {
-  const [s, setS] = useState(settings), [busy, setBusy] = useState(false), [open, setOpen] = useState(!settings.enabled);
+  const [s, setS] = useState(settings), [busy, setBusy] = useState(false), [open, setOpen] = useState(false);
   useEffect(() => setS(settings), [settings]);
   const save = async () => {
     setBusy(true);
@@ -64,33 +65,18 @@ function SettingsCard({niches, settings, onSaved, onError}: {niches: Niche[]; se
     catch (e) { onError(apiError(e, 'Não foi possível salvar o radar.')); }
     finally { setBusy(false); }
   };
-  const run = async () => {
-    setBusy(true);
-    try {
-      const r = await api.post<{message: string; settings: Settings}>('/radar/run');
-      onSaved(r.data.settings, r.data.message);
-      runSearches().catch(() => null);          // pede para a extensão começar já
-    } catch (e) { onError(apiError(e, 'Não foi possível rodar o radar.')); }
-    finally { setBusy(false); }
-  };
   const toggleNiche = (id: number) => setS(v => ({...v, niche_ids: v.niche_ids.includes(id) ? v.niche_ids.filter(x => x !== id) : [...v.niche_ids, id]}));
   const toggleSource = (src: string) => setS(v => ({...v, sources: v.sources.includes(src) ? v.sources.filter(x => x !== src) : [...v.sources, src]}));
   const st = settings.status;
-  return <Card sx={{p: 2.5, mb: 2}}>
-    <Stack direction={{xs: 'column', sm: 'row'}} justifyContent="space-between" alignItems={{sm: 'center'}} gap={1}>
-      <Box>
-        <Typography fontWeight={700}>Radar diário {settings.enabled ? `· ligado, a partir das ${settings.start_hour}h` : '· desligado'}</Typography>
-        <Typography fontSize={13.5} color="text.secondary">
-          {st.total ? `Radar de ${day(st.date)}: ${st.done} de ${st.total} buscas concluídas${st.waiting ? `, ${st.waiting} na fila da extensão` : ''}${st.failed ? `, ${st.failed} com falha` : ''}.`
-            : 'Ainda não rodou. Com o Chrome do Autopost aberto, a extensão roda as buscas de todos os nichos no horário escolhido.'}
-        </Typography>
-      </Box>
-      <Stack direction="row" gap={1}>
-        <Button onClick={() => setOpen(o => !o)}>{open ? 'Fechar ajustes' : 'Ajustar radar'}</Button>
-        <Button variant="contained" disabled={busy} onClick={run}>Rodar agora</Button>
-      </Stack>
+  return <Box mt={1.5}>
+    <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+      <Typography fontSize={13.5} color="text.secondary">
+        {settings.enabled ? `Busca automática todo dia a partir das ${settings.start_hour}h.` : 'Busca automática diária desligada.'}
+        {st.total ? ` Última: ${day(st.date)}, ${st.done} de ${st.total} concluídas${st.waiting ? `, ${st.waiting} na fila` : ''}${st.failed ? `, ${st.failed} com falha` : ''}.` : ''}
+      </Typography>
+      <Button size="small" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? 'Fechar' : 'Ajustar'}</Button>
     </Stack>
-    {st.waiting > 0 && <LinearProgress sx={{mt: 1.5}} variant={st.total ? 'determinate' : 'indeterminate'} value={st.total ? st.done * 100 / st.total : 0}/>}
+    {st.waiting > 0 && <LinearProgress sx={{mt: 1}} variant={st.total ? 'determinate' : 'indeterminate'} value={st.total ? st.done * 100 / st.total : 0}/>}
     <Collapse in={open}>
       <Stack gap={2} mt={2}>
         <Stack direction={{xs: 'column', sm: 'row'}} gap={2} alignItems={{sm: 'center'}}>
@@ -108,32 +94,34 @@ function SettingsCard({niches, settings, onSaved, onError}: {niches: Niche[]; se
           <FormControlLabel control={<Checkbox checked={s.sources.includes('offers')} onChange={() => toggleSource('offers')}/>} label="Área de ofertas do ML, nas categorias do nicho"/>
         </Box>
         <Box>
-          <Typography fontSize={14} fontWeight={600} mb={.5}>Nichos {s.niche_ids.length ? `(${s.niche_ids.length} escolhidos)` : '(todos)'}</Typography>
+          <Typography fontSize={14} fontWeight={600} mb={.5}>Nichos da busca automática {s.niche_ids.length ? `(${s.niche_ids.length} escolhidos)` : '(todos)'}</Typography>
           <Stack direction="row" gap={.75} flexWrap="wrap">
             {niches.map(n => { const on = s.niche_ids.includes(n.id);
               return <Chip key={n.id} clickable color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} label={`${on ? '✓ ' : ''}${n.name}`} onClick={() => toggleNiche(n.id)}/>; })}
-            {!niches.length && <Typography fontSize={13} color="text.secondary">Nenhum nicho: crie em <Link to="/profile">Meu perfil</Link>.</Typography>}
+            {!niches.length && <Typography fontSize={13} color="text.secondary">Nenhum nicho: crie em <Link to="/groups?tab=niches">Grupos e nichos</Link>.</Typography>}
           </Stack>
           <Typography fontSize={12} color="text.secondary" mt={.5}>Nenhum marcado = todos os nichos. Cada nicho leva cerca de 1 a 2 minutos por fonte; de madrugada, isso não atrapalha ninguém.</Typography>
         </Box>
-        <Box><Button variant="contained" disabled={busy || !s.sources.length} onClick={save}>Salvar radar</Button></Box>
+        <Box><Button variant="contained" disabled={busy || !s.sources.length} onClick={save}>Salvar</Button></Box>
       </Stack>
     </Collapse>
-  </Card>;
+  </Box>;
 }
 
-function AddDialog({listingIds, onClose, onDone, onError}: {listingIds: number[] | null; onClose: () => void; onDone: (m: string, campaignId: number) => void; onError: (m: string) => void}) {
+function AddDialog({listingIds, group, onClose, onDone, onError}: {listingIds: number[] | null; group?: GroupSchedule; onClose: () => void; onDone: (m: string, campaignId: number) => void; onError: (m: string) => void}) {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]), [target, setTarget] = useState<number | ''>(''), [name, setName] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!listingIds) return;
     api.get<Campaign[]>('/campaigns', {params: {status: 'draft,scheduled,running,paused'}}).then(r => { setCampaigns(r.data); setTarget(r.data[0]?.id ?? ''); }).catch(() => setCampaigns([]));
-    setName(`Ofertas de ${new Date().toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'})}`);
-  }, [listingIds]);
+    setName(`${group ? `${group.group_name} · ` : ''}Ofertas de ${new Date().toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'})}`);
+  }, [listingIds, group]);
   const add = async (create: boolean) => {
     if (!listingIds) return;
     setBusy(true);
     try {
-      const id = create ? (await api.post<Campaign>('/campaigns', {name: name.trim() || 'Ofertas do dia'})).data.id : Number(target);
+      // Nova campanha a partir de um grupo já vem com o grupo e os nichos dele.
+      const base = group ? {groups: [{group: group.group_name, limit: 0, categories: []}], niche_ids: group.niche_ids || []} : {};
+      const id = create ? (await api.post<Campaign>('/campaigns', {name: name.trim() || 'Ofertas do dia', ...base})).data.id : Number(target);
       const r = await api.post<{added: number; skipped: number}>(`/campaigns/${id}/products`, {listing_ids: listingIds});
       onDone(`${r.data.added} oferta(s) adicionada(s)${r.data.skipped ? `, ${r.data.skipped} já estavam` : ''}.`, id);
     } catch (e) { onError(apiError(e, 'Não foi possível adicionar à campanha.')); }
@@ -150,7 +138,7 @@ function AddDialog({listingIds, onClose, onDone, onError}: {listingIds: number[]
           <Button variant="contained" disabled={busy || target === ''} onClick={() => add(false)}>Adicionar a esta campanha</Button>
           <Typography fontSize={13} color="text.secondary" textAlign="center">ou</Typography>
         </>}
-        <TextField label="Nova campanha" value={name} onChange={e => setName(e.target.value)} helperText="Cria um rascunho; grupos e horários você define no assistente."/>
+        <TextField label="Nova campanha" value={name} onChange={e => setName(e.target.value)} helperText={group ? `Cria um rascunho já com o grupo ${group.group_name}; horários você define no assistente.` : 'Cria um rascunho; grupos e horários você define no assistente.'}/>
         <Button variant={campaigns.length ? 'outlined' : 'contained'} disabled={busy} onClick={() => add(true)}>Criar campanha com estas ofertas</Button>
       </Stack>
     </DialogContent>
@@ -159,21 +147,39 @@ function AddDialog({listingIds, onClose, onDone, onError}: {listingIds: number[]
 }
 
 export default function RadarPage() {
-  const navigate = useNavigate();
+  const navigate = useNavigate(); const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const group = params.get('group') || '';
+  const [groups, setGroups] = useState<GroupSchedule[]>([]), [running, setRunning] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null), [niches, setNiches] = useState<Niche[]>([]);
   const [offers, setOffers] = useState<RadarOffer[]>([]), [radarDate, setRadarDate] = useState(''), [loading, setLoading] = useState(true);
-  const [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const [error, setError] = useState(''), [notice, setNotice] = useState<string>((location.state as {notice?: string} | null)?.notice ?? '');
   const [filter, setFilter] = useState('all'), [niche, setNiche] = useState(''), [q, setQ] = useState('');
   const [adding, setAdding] = useState<number[] | null>(null), [lastCampaign, setLastCampaign] = useState<number | null>(null);
   const sel = useSelection();
   const load = useCallback(async () => {
     try {
-      const [s, o] = await Promise.all([api.get<Settings>('/radar/settings'), api.get<RadarOffer[]>('/radar/offers')]);
+      const [s, o] = await Promise.all([api.get<Settings>('/radar/settings'), api.get<RadarOffer[]>('/radar/offers', {params: group ? {group} : {}})]);
       setSettings(s.data); setOffers(o.data); setRadarDate(o.headers['x-radar-date'] || ''); setError('');
     } catch (e) { setError(apiError(e, 'Não foi possível carregar o radar.')); }
     finally { setLoading(false); }
+  }, [group]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    api.get<Niche[]>('/niches').then(r => setNiches(r.data)).catch(() => {});
+    api.get<GroupSchedule[]>('/group-schedules').then(r => setGroups(r.data.filter(g => g.active !== false))).catch(() => {});
   }, []);
-  useEffect(() => { load(); api.get<Niche[]>('/niches').then(r => setNiches(r.data)).catch(() => {}); }, [load]);
+  const chosen = groups.find(g => g.group_name === group);
+  /** Busca agora: os nichos do grupo escolhido, ou todos os do radar. */
+  const runNow = async () => {
+    setRunning(true); setError('');
+    try {
+      const r = await api.post<{message: string; settings: Settings}>('/radar/run', group ? {group} : {});
+      setSettings(r.data.settings); setNotice(r.data.message);
+      runSearches().catch(() => null);          // pede para a extensão começar já
+    } catch (e) { setError(apiError(e, 'Não foi possível buscar.')); }
+    finally { setRunning(false); }
+  };
   // Enquanto o radar roda, a lista se atualiza sozinha.
   const waiting = settings?.status.waiting ?? 0;
   useEffect(() => { if (!waiting) return; const t = window.setInterval(load, 15000); return () => window.clearInterval(t); }, [waiting, load]);
@@ -200,12 +206,29 @@ export default function RadarPage() {
   const shortHistory = offers.length > 0 && offers.filter(o => o.thermometer.verdict === 'short_history').length > offers.length / 2;
 
   return <>
-    <PageHeader title="Ofertas do dia" description={radarDate ? `Radar de ${day(radarDate)}: uma oferta por produto, das que mais valem a pena para as que menos.` : 'O radar busca nos seus nichos todo dia e diz se o preço está mesmo bom.'}/>
+    <PageHeader title="Ofertas do dia" description={radarDate ? `Busca de ${day(radarDate)}: uma oferta por produto, das que mais valem a pena para as que menos, com o termômetro do preço.` : 'Busque nos nichos de um grupo de uma vez e veja se o preço está mesmo bom.'}/>
     <Feedback error={error} notice={notice} onRetry={load} onClose={() => { setError(''); setNotice(''); }}/>
     {lastCampaign && <Alert severity="success" sx={{mb: 2}} onClose={() => setLastCampaign(null)}
       action={<Button color="inherit" size="small" onClick={() => navigate(`/campaigns/${lastCampaign}/edit`)}>Abrir campanha</Button>}>
       Ofertas na campanha. Continue escolhendo aqui ou abra a campanha para definir grupos e horários.</Alert>}
-    {settings && <SettingsCard niches={niches} settings={settings} onError={setError} onSaved={(s, m) => { setSettings(s); setNotice(m); load(); }}/>}
+    <Card sx={{p: 2.25, mb: 2}}>
+      <Stack direction={{xs: 'column', md: 'row'}} gap={1.5} alignItems={{md: 'center'}} justifyContent="space-between">
+        <Box minWidth={0}>
+          <Typography fontWeight={700} mb={.75}>Para qual grupo?</Typography>
+          <Stack direction="row" gap={.75} flexWrap="wrap">
+            <Chip label="Todos" color={!group ? 'primary' : 'default'} variant={!group ? 'filled' : 'outlined'} onClick={() => setParams({})}/>
+            {groups.map(g => { const on = g.group_name === group, n = (g.niche_ids || []).length;
+              return <Chip key={g.group_name} label={`${g.group_name}${n ? ` · ${n} nicho${n > 1 ? 's' : ''}` : ''}`} color={on ? 'primary' : 'default'}
+                variant={on ? 'filled' : 'outlined'} onClick={() => setParams({group: g.group_name})}/>; })}
+          </Stack>
+          {group && chosen && !(chosen.niche_ids || []).length && <Typography fontSize={13} color="warning.dark" mt={.75}>
+            Este grupo ainda não tem nichos. <Link to="/groups">Escolher em Grupos e nichos</Link>.</Typography>}
+        </Box>
+        <Button variant="contained" sx={{flexShrink: 0}} disabled={running || Boolean(group && chosen && !(chosen.niche_ids || []).length)} onClick={runNow}>
+          {running ? 'Buscando…' : group ? `Buscar ofertas de ${group}` : 'Buscar ofertas de todos os nichos'}</Button>
+      </Stack>
+      {settings && <SettingsCard niches={niches} settings={settings} onError={setError} onSaved={(s, m) => { setSettings(s); setNotice(m); load(); }}/>}
+    </Card>
     {shortHistory && <Alert severity="info" sx={{mb: 2}}>O histórico ainda está curto. O termômetro fica confiável depois de 3 dias de radar; até lá, a ordem usa a nota da oferta e o que mudou desde ontem.</Alert>}
     <Stack direction={{xs: 'column', md: 'row'}} gap={1.5} mb={1} alignItems={{md: 'center'}}>
       <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)} sx={{flexWrap: 'wrap', '& .MuiToggleButton-root': {textTransform: 'none', px: 1.5}}}>
@@ -219,7 +242,7 @@ export default function RadarPage() {
     <SelectAll total={ids.length} selected={ids.filter(id => sel.has(id)).length} onAll={() => sel.setAll([...new Set([...sel.ids, ...ids])])}
       onNone={() => sel.setAll(sel.ids.filter(id => !ids.includes(id)))}/>
     <Loading show={loading}/>
-    {!loading && !offers.length && <Empty text="Nenhuma oferta ainda. Ligue o radar ou clique em Rodar agora, com o Chrome do Autopost aberto."/>}
+    {!loading && !offers.length && <Empty text={group ? `Nenhuma oferta dos nichos de ${group} ainda. Clique em Buscar ofertas, com o Chrome do Autopost aberto.` : 'Nenhuma oferta ainda. Clique em Buscar ofertas, com o Chrome do Autopost aberto.'}/>}
     {!loading && offers.length > 0 && !shown.length && <Empty text="Nenhuma oferta com esses filtros."/>}
     <Stack gap={1.25}>{shown.map(o => { const t = o.thermometer, v = VERDICT[t.verdict];
       return <Card key={o.listing_id} sx={{p: 1.75, opacity: t.verdict === 'fake_discount' ? .75 : 1}}>
@@ -248,7 +271,7 @@ export default function RadarPage() {
     <BulkBar count={sel.count} noun="oferta(s) selecionada(s)" onClear={sel.clear}>
       <Button variant="outlined" onClick={() => setAdding(sel.ids)}>Adicionar a uma campanha</Button>
     </BulkBar>
-    <AddDialog listingIds={adding} onClose={() => setAdding(null)} onError={setError}
+    <AddDialog listingIds={adding} group={chosen} onClose={() => setAdding(null)} onError={setError}
       onDone={(m, id) => { setAdding(null); sel.clear(); setNotice(m); setLastCampaign(id); }}/>
   </>;
 }

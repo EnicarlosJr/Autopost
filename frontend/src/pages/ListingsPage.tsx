@@ -6,7 +6,7 @@ import type {Listing, Search} from '../types/search';
 import {timeAgo} from '../labels';
 import {usePaged} from '../hooks/usePaged';
 import {Empty, Feedback, Loading, LoadMore} from '../components/Feedback';
-import {Meta, PageHeader, PriceTag} from '../components/Ui';
+import {Meta, PageHeader, PriceTag, SearchTabs} from '../components/Ui';
 import {BulkBar, SelectAll, SelectMatching, fetchAllIds, inBatches, useConfirm} from '../components/Bulk';
 import {DeleteIcon} from '../components/Icons';
 
@@ -121,11 +121,12 @@ export default function ListingsPage() {
   };
 
   return <Box>
-    <PageHeader title="Achados" description={<>Ofertas encontradas pelas <Link to="/searches">buscas automáticas</Link>, da melhor nota para a pior.</>}
+    <PageHeader title="Buscas automáticas" description="Ofertas encontradas pelas buscas, da melhor nota para a pior."
       actions={<TextField select size="small" label="Busca" value={searchId} onChange={e => set('search', e.target.value)} sx={{minWidth: 220}}
         SelectProps={{displayEmpty: true}} InputLabelProps={{shrink: true}}>
         <MenuItem value="">Todas</MenuItem>{searches.map(s => <MenuItem key={s.id} value={String(s.id)}>{s.name}</MenuItem>)}
       </TextField>}/>
+    <SearchTabs current="listings"/>
     <Tabs value={tab} onChange={(_, v) => set('tab', v === 'new' ? '' : v)} variant="scrollable" sx={{my: 2, borderBottom: 1, borderColor: 'divider'}}>
       {TABS.map(([v, l]) => <Tab key={v} value={v} label={v === tab ? `${l} (${total})` : l}/>)}
     </Tabs>

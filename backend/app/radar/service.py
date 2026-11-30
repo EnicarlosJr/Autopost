@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.models.campaign import CampaignSearch, CampaignSearchResult, RadarSettings
 from app.models.catalog import Niche
-from app.models.search import Listing, PricePoint
+from app.models.search import GroupSchedule, Listing, PricePoint
 from app.radar.thermometer import VERDICTS, measure
 from app.searches import ranking
 from app.searches.service import as_utc, local_zone
@@ -64,16 +64,27 @@ def run_status(db: Session, owner_id: int, day: date) -> dict:
             "done": counts.get("done", 0) + counts.get("no_results", 0), "failed": counts.get("failed", 0)}
 
 
-def run(db: Session, user, day: date | None = None) -> dict:
-    """Cria as buscas do radar (uma por nicho e fonte) na fila da extensão."""
+def group_niches(db: Session, owner_id: int, group: str) -> list[int]:
+    """Nichos do dono ligados ao grupo do WhatsApp (em Grupos e nichos)."""
+    from app.searches.service import group_niche_ids
+    schedule = db.scalar(select(GroupSchedule).where(GroupSchedule.group_name == group.strip()))
+    ids = group_niche_ids(schedule) if schedule is not None else []
+    return list(db.scalars(select(Niche.id).where(Niche.owner_id == owner_id, Niche.id.in_(ids)).order_by(Niche.name))) if ids else []
+
+
+def run(db: Session, user, day: date | None = None, niche_ids: list[int] | None = None) -> dict:
+    """Cria as buscas do radar (uma por nicho e fonte) na fila da extensão.
+
+    niche_ids: só estes nichos (a busca de um grupo); sem eles, os nichos do radar (ou todos)."""
     from app.campaigns.router import SearchFilters, niche_searches   # evita import circular
     row = settings_of(db, user.id)
     day = day or today()
-    chosen = [int(i) for i in _list(row.niche_ids) if str(i).isdigit()]
-    niche_ids = chosen or list(db.scalars(select(Niche.id).where(Niche.owner_id == user.id).order_by(Niche.name)))
+    if niche_ids is None:
+        chosen = [int(i) for i in _list(row.niche_ids) if str(i).isdigit()]
+        niche_ids = chosen or list(db.scalars(select(Niche.id).where(Niche.owner_id == user.id).order_by(Niche.name)))
     if not niche_ids:
         row.last_run_date = day
-        return {"created": 0, "skipped": [], "message": "Crie nichos em Meu perfil para o radar ter o que buscar."}
+        return {"created": 0, "skipped": [], "message": "Crie nichos em Grupos e nichos para o radar ter o que buscar."}
     trust = TRUST.get(row.trust, TRUST["basic"])
     created, skipped = [], []
     for source in [s for s in _list(row.sources) if s in SOURCES] or ["search"]:

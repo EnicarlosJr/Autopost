@@ -1,5 +1,6 @@
 import type {ReactNode} from 'react';
-import {Box, Stack, Typography} from '@mui/material';
+import {Link} from 'react-router-dom';
+import {Box, Stack, Tab, Tabs, Typography} from '@mui/material';
 import {display, tokens} from '../theme';
 
 /** Cabeçalho das telas: título, uma linha dizendo para que serve e as ações à direita. */
@@ -71,4 +72,12 @@ export function StatusDot({ok, label, warn}: {ok: boolean; label: ReactNode; war
     <Box sx={{width: 8, height: 8, borderRadius: '50%', bgcolor: color, boxShadow: ok ? `0 0 0 3px ${color}33` : 'none', flexShrink: 0}}/>
     <span>{label}</span>
   </Stack>;
+}
+
+/** Abas "Buscas | Achados" das buscas automáticas (duas telas, um item no menu). */
+export function SearchTabs({current, found}: {current: 'searches' | 'listings'; found?: number}) {
+  return <Tabs value={current} sx={{mb: 2.5, borderBottom: 1, borderColor: 'divider'}}>
+    <Tab value="searches" label="Buscas salvas" component={Link} to="/searches"/>
+    <Tab value="listings" label={`Achados${found ? ` (${found})` : ''}`} component={Link} to="/listings"/>
+  </Tabs>;
 }

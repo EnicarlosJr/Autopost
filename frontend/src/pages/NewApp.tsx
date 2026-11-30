@@ -16,7 +16,6 @@ import LoginPage from './LoginPage';
 import ProductsPage from './ProductsPage';
 import QueuePage from './QueuePage';
 import SearchesPage from './SearchesPage';
-import SettingsPage from './SettingsPage';
 import {SchoolListEditor, SchoolListsPage, SchoolProductsPage} from './SchoolListsPage';
 import RadarPage from './RadarPage';
 import SchoolVisitorsPage from './SchoolVisitorsPage';
@@ -53,11 +52,15 @@ function PasswordDialog({open, onClose}: {open: boolean; onClose: () => void}) {
 }
 
 type Counts = {listings: number; approval: number; failed: number};
-const NAV: {group: string; items: {label: string; to: string; count?: keyof Counts; alert?: boolean}[]}[] = [
-  {group: 'Encontrar', items: [{label: 'Ofertas do dia', to: '/radar'}, {label: 'Buscas', to: '/searches'}, {label: 'Achados', to: '/listings', count: 'listings'}]},
-  {group: 'Publicar', items: [{label: 'Campanhas', to: '/campaigns'}, {label: 'Produtos', to: '/products'}, {label: 'Listas escolares', to: '/school-lists'}, {label: 'Fila', to: '/queue', count: 'approval'},
-    {label: 'Falhas', to: '/queue?tab=failed', count: 'failed', alert: true}]},
-  {group: 'Ajustes', items: [{label: 'Meu perfil', to: '/profile'}, {label: 'Grupos', to: '/groups'}, {label: 'Configurações', to: '/settings'}]},
+type NavItem = {label: string; to: string; also?: string[]; count?: (c: Counts) => number; alert?: (c: Counts) => boolean};
+const NAV: {group: string; items: NavItem[]}[] = [
+  {group: 'Encontrar', items: [{label: 'Ofertas do dia', to: '/radar'},
+    {label: 'Buscas automáticas', to: '/searches', also: ['/listings'], count: c => c.listings}]},
+  {group: 'Publicar', items: [{label: 'Campanhas', to: '/campaigns'},
+    // Falhas ficam dentro da Fila: o número fica vermelho quando há falha.
+    {label: 'Fila', to: '/queue', count: c => c.failed || c.approval, alert: c => c.failed > 0},
+    {label: 'Produtos', to: '/products'}, {label: 'Listas escolares', to: '/school-lists'}]},
+  {group: 'Ajustes', items: [{label: 'Grupos e nichos', to: '/groups'}, {label: 'Meu perfil', to: '/profile'}]},
 ];
 
 function useCounts(path: string) {
@@ -80,10 +83,9 @@ function useCounts(path: string) {
 function Sidebar({email, counts, ext, onPassword, onLogout}: {email: string; counts: Counts; ext: ExtensionStatus | null | undefined;
   onPassword: () => void; onLogout: () => void}) {
   const loc = useLocation();
-  const here = loc.pathname + loc.search;
-  const active = (to: string) => to.includes('?') ? here === to : to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(to) && !(to === '/queue' && loc.search.includes('tab=failed'));
-  const item = (label: string, to: string, count?: number, alert?: boolean) => {
-    const on = active(to);
+  const active = (to: string, also: string[] = []) => to === '/' ? loc.pathname === '/' : [to, ...also].some(p => loc.pathname.startsWith(p));
+  const item = (label: string, to: string, count?: number, alert?: boolean, also?: string[]) => {
+    const on = active(to, also);
     return <Box key={to} component={Link} to={to} aria-current={on ? 'page' : undefined} sx={{
       display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 1, borderRadius: 2, textDecoration: 'none', fontWeight: 600, fontSize: 14.5,
       color: on ? '#fff' : 'rgba(255,255,255,.66)', bgcolor: on ? 'rgba(255,255,255,.09)' : 'transparent', position: 'relative',
@@ -105,15 +107,16 @@ function Sidebar({email, counts, ext, onPassword, onLogout}: {email: string; cou
     {item('Hoje', '/')}
     {NAV.map(section => <Box key={section.group} mt={2.5}>
       <Typography sx={{px: 1.5, mb: .5, fontSize: 12.5, fontWeight: 600, color: 'rgba(255,255,255,.42)'}}>{section.group}</Typography>
-      {section.items.map(i => item(i.label, i.to, i.count ? counts[i.count] : undefined, i.alert))}
+      {section.items.map(i => item(i.label, i.to, i.count?.(counts), i.alert?.(counts), i.also))}
     </Box>)}
     <Box flex={1}/>
-    <Box sx={{mx: .5, p: 1.5, borderRadius: 2.5, bgcolor: 'rgba(255,255,255,.06)', display: 'grid', gap: .9, color: 'rgba(255,255,255,.85)'}}>
-      {ext === undefined ? <Typography fontSize={13} color="rgba(255,255,255,.6)">Verificando a extensão…</Typography> : <>
-        <StatusDot ok={Boolean(ext)} label={ext ? `Extensão ${ext.version}` : 'Extensão não encontrada'}/>
-        <StatusDot ok={Boolean(ext?.whatsapp_tab)} warn={Boolean(ext)} label={ext?.whatsapp_tab ? 'WhatsApp Web aberto' : 'WhatsApp Web fechado'}/>
-        <StatusDot ok={Boolean(ext?.auto_send)} warn label={ext?.auto_send ? 'Envio automático ligado' : 'Envio automático desligado'}/>
-      </>}
+    {/* Um resumo só: o primeiro problema ou "tudo pronto". Os detalhes ficam no texto ao passar o mouse. */}
+    <Box title={ext ? `Extensão ${ext.version} · WhatsApp Web ${ext.whatsapp_tab ? 'aberto' : 'fechado'} · envio automático ${ext.auto_send ? 'ligado' : 'desligado'}` : undefined}
+      sx={{mx: .5, px: 1.5, py: 1.1, borderRadius: 2.5, bgcolor: 'rgba(255,255,255,.06)', color: 'rgba(255,255,255,.85)'}}>
+      {ext === undefined ? <Typography fontSize={13} color="rgba(255,255,255,.6)">Verificando a extensão…</Typography>
+        : !ext ? <StatusDot ok={false} label="Extensão não encontrada"/>
+        : !ext.whatsapp_tab ? <StatusDot ok={false} warn label="WhatsApp Web fechado"/>
+        : <StatusDot ok={ext.auto_send} warn label={ext.auto_send ? 'Pronto para enviar' : 'Envio automático desligado'}/>}
     </Box>
     <Box sx={{mt: 1.5, px: 1.5}}>
       <Typography fontSize={13} color="rgba(255,255,255,.6)" noWrap title={email}>{email || 'Conectado'}</Typography>
@@ -149,7 +152,7 @@ function Shell({email, onLogout}: {email: string; onLogout: () => void}) {
           <Route path="/" element={<DashboardPage/>}/>
           <Route path="/products" element={<ProductsPage/>}/>
           <Route path="/queue" element={<QueuePage/>}/>
-          <Route path="/settings" element={<SettingsPage/>}/>
+          <Route path="/settings" element={<Navigate to="/profile?tab=automation" replace/>}/>
           <Route path="/searches" element={<SearchesPage/>}/>
           <Route path="/listings" element={<ListingsPage/>}/>
           <Route path="/campaigns" element={<CampaignsPage/>}/>
@@ -164,7 +167,7 @@ function Shell({email, onLogout}: {email: string; onLogout: () => void}) {
           <Route path="/profile" element={<ProfilePage/>}/>
           <Route path="/publications" element={<Navigate to="/queue" replace/>}/>
           <Route path="/whatsapp" element={<Navigate to="/queue?tab=approved" replace/>}/>
-          <Route path="/automations" element={<Navigate to="/settings" replace/>}/>
+          <Route path="/automations" element={<Navigate to="/profile?tab=automation" replace/>}/>
           <Route path="*" element={<Navigate to="/" replace/>}/>
         </Routes>
       </Box>

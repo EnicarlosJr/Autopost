@@ -49,7 +49,7 @@ export default function CampaignSearchPanel({campaignId, defaults, niches = [], 
   // Parecidos: por padrão só o melhor de cada grupo aparece; "+N parecidos" abre o grupo.
   const [oldPicked, setOldPicked] = useState<number[]>([]); const confirm = useConfirm();
   const [grouped, setGrouped] = useState(true), [open, setOpen] = useState<number[]>([]), [bestCount, setBestCount] = useState(10);
-  const [perSearch, setPerSearch] = useState(10);
+  const [perSearch, setPerSearch] = useState(10), [manual, setManual] = useState(false);
   const chosen = niches.filter(n => chosenNiches.includes(n.id));
   const toggleNiche = (id: number) => onChooseNiches?.(chosenNiches.includes(id) ? chosenNiches.filter(x => x !== id) : [...chosenNiches, id]);
   const set = (patch: Partial<Form>) => setForm(f => ({...f, ...patch}));
@@ -161,7 +161,7 @@ export default function CampaignSearchPanel({campaignId, defaults, niches = [], 
     try {
       const r = await api.post<{added: number; searches: {niche_name: string; terms: string[]; added: number}[]}>(`/campaigns/${campaignId}/searches/best-all`, {per_search: perSearch});
       const parts = r.data.searches.filter(s => s.added).map(s => `${s.niche_name || s.terms.slice(0, 2).join(', ')}: ${s.added}`);
-      setNotice(r.data.added ? `${r.data.added} produto(s) adicionado(s) à campanha (${parts.join('; ')}). Confira na etapa Seleção dos produtos.`
+      setNotice(r.data.added ? `${r.data.added} produto(s) adicionado(s) à campanha (${parts.join('; ')}). Confira na etapa Produtos escolhidos.`
         : 'Nenhum produto novo: os melhores dessas buscas já estão na campanha.');
       onAdded(); loadHistory(); if (current) loadResults(current);
     } catch (e) { setError(apiError(e, 'Não foi possível adicionar os melhores.')); }
@@ -187,6 +187,28 @@ export default function CampaignSearchPanel({campaignId, defaults, niches = [], 
     {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
     <Card variant="outlined" sx={{p: 2}}>
+      {niches.length > 0 && <Box mb={2.5} pb={2} sx={{borderBottom: `1px solid ${tokens.line}`}}>
+        <Stack direction={{xs: 'column', sm: 'row'}} gap={1} justifyContent="space-between" alignItems={{sm: 'center'}} mb={1}>
+          <Box>
+            <Typography fontWeight={650}>Buscar pelos nichos</Typography>
+            <Typography variant="body2" color="text.secondary">Os nichos dos grupos já vêm marcados. Cada um vira uma busca com as palavras,
+              categorias e o público dele; os filtros abaixo valem para todas.</Typography>
+          </Box>
+          <Button variant="contained" disabled={busy || !chosen.length} onClick={searchAllNiches} sx={{flexShrink: 0}}>
+            {chosen.length ? `Buscar nos ${chosen.length} nicho(s) marcado(s)` : 'Marque os nichos'}</Button>
+        </Stack>
+        <Stack direction="row" gap={.75} flexWrap="wrap" mb={1}>
+          {niches.map(n => { const on = chosenNiches.includes(n.id);
+            return <Chip key={n.id} clickable color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'}
+              label={`${on ? '✓ ' : ''}${n.favorite ? '★ ' : ''}${n.name}`} onClick={() => toggleNiche(n.id)}/>; })}
+          {niches.length > 1 && <Button size="small" onClick={() => onChooseNiches?.(chosen.length === niches.length ? [] : niches.map(n => n.id))}>
+            {chosen.length === niches.length ? 'Desmarcar todos' : 'Marcar todos'}</Button>}
+        </Stack>
+        {chosen.length > 0 && <Typography variant="caption" display="block" mb={1}>
+          Leva cerca de {Math.ceil(chosen.length * MINUTES_PER_SEARCH)} min ({MINUTES_PER_SEARCH.toString().replace('.', ',')} min por nicho). Pode continuar nas outras etapas enquanto isso.</Typography>}
+        {tooManyWords && <Alert severity="info" sx={{mt: 1.5}}>Os nichos juntos têm {defaults.keywords.length} palavras e cada busca aceita até {MAX_TERMS}.
+          Use "Buscar em todos os nichos" ou escolha um nicho acima.</Alert>}
+      </Box>}
       <Box mb={2.5} pb={2} sx={{borderBottom: `1px solid ${tokens.line}`}}>
         <Typography fontWeight={650} mb={.75}>Onde buscar</Typography>
         <ToggleButtonGroup exclusive size="small" value={offers ? 'offers' : 'search'} aria-label="Onde buscar"
@@ -228,48 +250,57 @@ export default function CampaignSearchPanel({campaignId, defaults, niches = [], 
           <Typography variant="caption" color="text.secondary">(0 = não pula; conta o que está na fila e o que já foi enviado)</Typography>
         </Stack>
       </Box>
-      {niches.length > 0 && <Box mb={2.5} pb={2} sx={{borderBottom: `1px solid ${tokens.line}`}}>
-        <Stack direction={{xs: 'column', sm: 'row'}} gap={1} justifyContent="space-between" alignItems={{sm: 'center'}} mb={1}>
+      <Box mb={2.5} pb={2} sx={{borderBottom: `1px solid ${tokens.line}`}}>
+        <Typography fontWeight={650} mb={1.25}>Filtros</Typography>
+        <Stack gap={1.5}>
           <Box>
-            <Typography fontWeight={650}>Buscar pelos nichos</Typography>
-            <Typography variant="body2" color="text.secondary">Marque os nichos. Cada um vira uma busca com as palavras, categorias e o público dele.
-              A confiabilidade e os filtros de preço abaixo valem para todas.</Typography>
+            <Typography fontSize={14} fontWeight={600} mb={.75}>Confiabilidade</Typography>
+            <ToggleButtonGroup exclusive size="small" value={form.filters.trust === 'custom' ? null : form.filters.trust} aria-label="Confiabilidade"
+              onChange={(_, v: Exclude<Trust, 'custom'> | null) => v && set({filters: {...form.filters, ...TRUST[v][2], trust: v}})}
+              sx={{'& .MuiToggleButton-root': {textTransform: 'none', px: 2}}}>
+              {(Object.keys(TRUST) as Exclude<Trust, 'custom'>[]).map(k => <ToggleButton key={k} value={k}>{TRUST[k][0]}</ToggleButton>)}
+            </ToggleButtonGroup>
+            <Typography variant="body2" color="text.secondary" mt={.75}>
+              {form.filters.trust === 'custom' ? 'Personalizada: ajustada nos filtros abaixo.' : TRUST[form.filters.trust][1]}
+            </Typography>
           </Box>
-          <Button variant="contained" disabled={busy || !chosen.length} onClick={searchAllNiches} sx={{flexShrink: 0}}>
-            {chosen.length ? `Buscar nos ${chosen.length} nicho(s) marcado(s)` : 'Marque os nichos'}</Button>
+        <Box>
+          <Button size="small" onClick={() => setAdvanced(a => !a)} aria-expanded={advanced}>{advanced ? 'Ocultar filtros' : 'Filtros de preço, desconto, nota e vendas'}</Button>
+          <Collapse in={advanced}><Stack direction={{xs: 'column', sm: 'row'}} gap={1.5} mt={1.5} flexWrap="wrap" useFlexGap>
+            <TextField size="small" label="Preço mínimo" value={form.filters.min_price ?? ''} onChange={e => set({filters: {...form.filters, min_price: num(e.target.value)}})}
+              InputProps={{startAdornment: <InputAdornment position="start">R$</InputAdornment>}} sx={{width: 150}}/>
+            <TextField size="small" label="Preço máximo" value={form.filters.max_price ?? ''} onChange={e => set({filters: {...form.filters, max_price: num(e.target.value)}})}
+              InputProps={{startAdornment: <InputAdornment position="start">R$</InputAdornment>}} sx={{width: 150}}/>
+            <TextField size="small" type="number" label="Desconto mínimo (%)" value={form.filters.min_discount} sx={{width: 170}}
+              onChange={e => set({filters: {...form.filters, min_discount: Math.max(0, Math.min(95, Number(e.target.value) || 0))}})}/>
+            <TextField size="small" label="Nota mínima" value={form.filters.min_rating ?? ''} sx={{width: 120}} onChange={e => set({filters: {...form.filters, min_rating: num(e.target.value), trust: 'custom'}})}/>
+            <TextField size="small" type="number" label="Vendidos mínimos" value={form.filters.min_sold} sx={{width: 150}}
+              onChange={e => set({filters: {...form.filters, min_sold: Math.max(0, Number(e.target.value) || 0), trust: 'custom'}})}/>
+            <FormControlLabel control={<Switch checked={form.filters.official_or_full} onChange={e => set({filters: {...form.filters, official_or_full: e.target.checked, trust: 'custom'}})}/>}
+              label="Só loja oficial ou Full"/>
+            <FormControlLabel control={<Switch checked={form.filters.exclude_suspicious} onChange={e => set({filters: {...form.filters, exclude_suspicious: e.target.checked, trust: 'custom'}})}/>}
+              label='Excluir "banhado", "réplica", "1ª linha" e afins'/>
+            <FormControlLabel control={<Switch checked={form.filters.free_shipping} onChange={e => set({filters: {...form.filters, free_shipping: e.target.checked}})}/>} label="Só frete grátis"/>
+            <FormControlLabel control={<Switch checked={form.filters.allow_uncategorized} onChange={e => set({filters: {...form.filters, allow_uncategorized: e.target.checked}})}/>}
+              label="Aceitar anúncios sem categoria identificada"/>
+          </Stack></Collapse>
+        </Box>
         </Stack>
-        <Stack direction="row" gap={.75} flexWrap="wrap" mb={1}>
-          {niches.map(n => { const on = chosenNiches.includes(n.id);
-            return <Chip key={n.id} clickable color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'}
-              label={`${on ? '✓ ' : ''}${n.favorite ? '★ ' : ''}${n.name}`} onClick={() => toggleNiche(n.id)}/>; })}
-          {niches.length > 1 && <Button size="small" onClick={() => onChooseNiches?.(chosen.length === niches.length ? [] : niches.map(n => n.id))}>
-            {chosen.length === niches.length ? 'Desmarcar todos' : 'Marcar todos'}</Button>}
-        </Stack>
-        {chosen.length > 0 && <Typography variant="caption" display="block" mb={1}>
-          Leva cerca de {Math.ceil(chosen.length * MINUTES_PER_SEARCH)} min ({MINUTES_PER_SEARCH.toString().replace('.', ',')} min por nicho). Pode continuar nas outras etapas enquanto isso.</Typography>}
-        <Typography variant="caption" display="block" mb={.5}>Ou preencha a busca manual abaixo com um nicho:</Typography>
+      </Box>
+      {niches.length > 0 && <Button size="small" onClick={() => setManual(m => !m)} aria-expanded={manual} sx={{mb: manual ? 1.5 : 0}}>
+        {manual ? 'Fechar busca manual' : 'Busca manual (palavras ou categorias à mão)'}</Button>}
+      <Collapse in={manual || !niches.length} unmountOnExit>
+      {niches.length > 0 && <Box mb={1.5}>
+        <Typography variant="caption" display="block" mb={.5}>Começar a partir de um nicho:</Typography>
         <Stack direction="row" gap={.75} flexWrap="wrap">{niches.map(n => <Chip key={n.id} size="small" clickable
           color={form.niche_id === n.id ? 'primary' : 'default'} variant={form.niche_id === n.id ? 'filled' : 'outlined'}
           label={`${n.favorite ? '★ ' : ''}${n.name}`} onClick={() => fromNiche(n)}/>)}</Stack>
-        {tooManyWords && <Alert severity="info" sx={{mt: 1.5}}>Os nichos juntos têm {defaults.keywords.length} palavras e cada busca aceita até {MAX_TERMS}.
-          Use "Buscar em todos os nichos" ou escolha um nicho acima.</Alert>}
       </Box>}
       <Typography fontWeight={650} mb={1.5}>Nova busca{form.niche_name ? ` (nicho ${form.niche_name})` : ''}</Typography>
       <Stack gap={2}>
         <MultiPick label={offers ? 'Palavras que o título precisa ter (basta uma)' : 'Palavras-chave (uma busca no Mercado Livre para cada)'}
           value={form.keywords} onChange={v => set({keywords: v.slice(0, 10)})} options={[]}
           helper={offers ? 'Opcional. Vazio = todas as ofertas do dia que passarem nas categorias e nos filtros.' : 'Até 10. Sem palavras, o nome de cada categoria vira a palavra de busca.'}/>
-        <Box>
-          <Typography fontSize={14} fontWeight={600} mb={.75}>Confiabilidade</Typography>
-          <ToggleButtonGroup exclusive size="small" value={form.filters.trust === 'custom' ? null : form.filters.trust} aria-label="Confiabilidade"
-            onChange={(_, v: Exclude<Trust, 'custom'> | null) => v && set({filters: {...form.filters, ...TRUST[v][2], trust: v}})}
-            sx={{'& .MuiToggleButton-root': {textTransform: 'none', px: 2}}}>
-            {(Object.keys(TRUST) as Exclude<Trust, 'custom'>[]).map(k => <ToggleButton key={k} value={k}>{TRUST[k][0]}</ToggleButton>)}
-          </ToggleButtonGroup>
-          <Typography variant="body2" color="text.secondary" mt={.75}>
-            {form.filters.trust === 'custom' ? 'Personalizada: ajustada nos filtros abaixo.' : TRUST[form.filters.trust][1]}
-          </Typography>
-        </Box>
         <Box>
           <Typography fontSize={14} fontWeight={600} mb={.75}>Público</Typography>
           <ToggleButtonGroup exclusive size="small" value={form.filters.gender} aria-label="Público"
@@ -297,31 +328,11 @@ export default function CampaignSearchPanel({campaignId, defaults, niches = [], 
           <Collapse in={tree} unmountOnExit><CategoryTree selected={form.categories} onChange={v => set({categories: v})} height={300}/></Collapse>
         </Box>
         <MultiPick label="Palavras excluídas do título" value={form.exclude_keywords} onChange={v => set({exclude_keywords: v})} options={[]}/>
-        <Box>
-          <Button size="small" onClick={() => setAdvanced(a => !a)} aria-expanded={advanced}>{advanced ? 'Ocultar filtros' : 'Filtros de preço, desconto, nota e vendas'}</Button>
-          <Collapse in={advanced}><Stack direction={{xs: 'column', sm: 'row'}} gap={1.5} mt={1.5} flexWrap="wrap" useFlexGap>
-            <TextField size="small" label="Preço mínimo" value={form.filters.min_price ?? ''} onChange={e => set({filters: {...form.filters, min_price: num(e.target.value)}})}
-              InputProps={{startAdornment: <InputAdornment position="start">R$</InputAdornment>}} sx={{width: 150}}/>
-            <TextField size="small" label="Preço máximo" value={form.filters.max_price ?? ''} onChange={e => set({filters: {...form.filters, max_price: num(e.target.value)}})}
-              InputProps={{startAdornment: <InputAdornment position="start">R$</InputAdornment>}} sx={{width: 150}}/>
-            <TextField size="small" type="number" label="Desconto mínimo (%)" value={form.filters.min_discount} sx={{width: 170}}
-              onChange={e => set({filters: {...form.filters, min_discount: Math.max(0, Math.min(95, Number(e.target.value) || 0))}})}/>
-            <TextField size="small" label="Nota mínima" value={form.filters.min_rating ?? ''} sx={{width: 120}} onChange={e => set({filters: {...form.filters, min_rating: num(e.target.value), trust: 'custom'}})}/>
-            <TextField size="small" type="number" label="Vendidos mínimos" value={form.filters.min_sold} sx={{width: 150}}
-              onChange={e => set({filters: {...form.filters, min_sold: Math.max(0, Number(e.target.value) || 0), trust: 'custom'}})}/>
-            <FormControlLabel control={<Switch checked={form.filters.official_or_full} onChange={e => set({filters: {...form.filters, official_or_full: e.target.checked, trust: 'custom'}})}/>}
-              label="Só loja oficial ou Full"/>
-            <FormControlLabel control={<Switch checked={form.filters.exclude_suspicious} onChange={e => set({filters: {...form.filters, exclude_suspicious: e.target.checked, trust: 'custom'}})}/>}
-              label='Excluir "banhado", "réplica", "1ª linha" e afins'/>
-            <FormControlLabel control={<Switch checked={form.filters.free_shipping} onChange={e => set({filters: {...form.filters, free_shipping: e.target.checked}})}/>} label="Só frete grátis"/>
-            <FormControlLabel control={<Switch checked={form.filters.allow_uncategorized} onChange={e => set({filters: {...form.filters, allow_uncategorized: e.target.checked}})}/>}
-              label="Aceitar anúncios sem categoria identificada"/>
-          </Stack></Collapse>
-        </Box>
         <Box><Button variant="contained" disabled={busy || (!offers && !form.keywords.length && !form.categories.length)} onClick={() => start({
           niche_id: form.niche_id, categories: form.categories.map(c => ({id: c.id, include_children: c.include_children})), keywords: form.keywords,
           exclude_keywords: form.exclude_keywords, filters: form.filters})}>{busy ? 'Enviando…' : 'Buscar produtos'}</Button></Box>
       </Stack>
+      </Collapse>
     </Card>
 
     <Box>

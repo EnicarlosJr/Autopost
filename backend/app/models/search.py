@@ -93,3 +93,6 @@ class GroupSchedule(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     # Categorias oficiais do Mercado Livre que o grupo recebe: [{"id", "include_children", "name", "path"}]
     ml_categories: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    # Nichos do perfil que abastecem o grupo (ids, JSON): "Buscar para o grupo" roda todos de uma vez e a
+    # campanha já marca os nichos dos grupos escolhidos.
+    niche_ids: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")

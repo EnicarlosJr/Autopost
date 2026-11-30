@@ -164,6 +164,8 @@ def plan(want: Need | None, title: str) -> Plan | None:
         if not got or got[0] != want.unit:
             return None
         per = got[1] * pack
+        if per <= 0 or want.amount <= 0:
+            return None                             # "0 folhas" no título ou no pedido: não dá para calcular
         qty = max(1, math.ceil(round(want.amount / per, 6)))
         left = qty * per - want.amount
         pack_text = measure_label(want.unit, per)

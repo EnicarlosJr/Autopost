@@ -90,3 +90,9 @@ def test_option_quantity_is_automatic_until_you_type_it(env):
     assert service.page_data(client.get(f"/api/school-lists/{lid}").json())["items"][0]["options"][0]["qty_note"] == ""
     option = client.patch(url, json={"qty_auto": True}).json()["items"][0]["options"][0]
     assert option["buy_qty"] == 3 and option["qty_auto"]
+
+
+def test_zero_in_title_or_request_never_breaks():
+    assert plan(need("Papel sulfite", "500 folhas"), "Papel 0 folhas") is None
+    assert plan(need("Massinha", "1 kg"), "Massinha 0g") is None
+    assert plan(need("Lápis", "0 folhas"), "Papel 100 folhas") is None

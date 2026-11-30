@@ -3,6 +3,7 @@
 As funções de cima são puras (sem banco) para serem testadas sozinhas.
 """
 import html
+import logging
 import json
 import os
 import re
@@ -16,6 +17,8 @@ from app.models.search import Listing
 from app.products.urls import normalize_product_url
 from app.publications.messages import clean_coupon
 from app.school_lists import matching, quantity
+
+logger = logging.getLogger(__name__)
 
 SECTIONS = ("coletivo", "individual")
 DEFAULT_LABELS = ("Econômica", "Equilibrada", "Premium")
@@ -159,7 +162,12 @@ def totals(items: list[dict]) -> dict:
 def buy_plan(option: SchoolListOption, product: Product, item: SchoolListItem | None) -> tuple[int, quantity.Plan | None]:
     """Quantidade a comprar: a calculada pelo pedido da escola e pela embalagem do anúncio (se for automática e
     der para calcular) ou a que você digitou."""
-    plan = quantity.plan(quantity.need(item.name, item.requested), product.title or "") if item is not None else None
+    try:
+        plan = quantity.plan(quantity.need(item.name, item.requested), product.title or "") if item is not None else None
+    except (ArithmeticError, ValueError, TypeError):
+        # Um texto estranho no pedido ou no anúncio nunca derruba a lista: vale a quantidade digitada.
+        logger.exception("Quantidade não calculada (item %s, produto %s)", getattr(item, "id", None), product.id)
+        plan = None
     if option.qty_auto is not False and plan is not None:
         return plan.qty, plan
     return max(1, option.buy_qty or 1), plan

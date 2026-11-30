@@ -15,6 +15,10 @@ from app.school_lists.matching import plain, spec
 MAX_QTY = 999
 MEASURES = ("folhas", "g", "ml")
 MEASURE_LABEL = {"folhas": "{} folhas", "g": "{} g", "ml": "{} ml"}
+
+
+def measure_label(unit: str, value: float) -> str:
+    return "1 folha" if unit == "folhas" and value == 1 else MEASURE_LABEL[unit].format(_fmt(value))
 WORD_NUMBERS = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7,
                 "oito": 8, "nove": 9, "dez": 10, "doze": 12, "duzia": 12, "meia": 6}
 # Palavras de embalagem: "2 caixas" pede duas caixas, qualquer que seja o tamanho da caixa do anúncio.
@@ -31,12 +35,15 @@ class Need:
     amount: float       # unidades, embalagens ou a medida total
     unit: str = ""      # para "measure": folhas | g | ml
     each_pack: int = 1  # unidades em cada embalagem que a escola cita ("caixa com 12 lápis")
+    word: str = ""      # a embalagem pedida ("rolo", "pacote"): um anúncio "com 6 rolos" vale 6 delas
 
     @property
     def label(self) -> str:
         if self.kind == "measure":
-            return MEASURE_LABEL[self.unit].format(_fmt(self.amount))
+            return measure_label(self.unit, self.amount)
         if self.kind == "containers":
+            if self.word:
+                return f"{_fmt(self.amount)} {self.word}{'' if self.amount == 1 else ('es' if self.word.endswith('r') else 's')}"
             return f"{_fmt(self.amount)} {'embalagem' if self.amount == 1 else 'embalagens'}"
         return f"{_fmt(self.amount)} un."
 
@@ -94,9 +101,26 @@ def _measure(text: str) -> tuple[str, float] | None:
     return None
 
 
+def _first_word(text: str) -> str:
+    return (re.findall(r"[a-z]+", plain(text)) or [""])[0]
+
+
 def _is_container(text: str) -> bool:
-    first = (re.findall(r"[a-z]+", plain(text)) or [""])[0]
-    return first in CONTAINERS
+    return _first_word(text) in CONTAINERS
+
+
+def _singular(word: str) -> str:
+    if word.endswith("es") and word[:-2] in CONTAINERS:
+        return word[:-2]
+    return word[:-1] if word.endswith("s") and word[:-1] in CONTAINERS else word
+
+
+def _count_of(word: str, title: str) -> int:
+    """Quantas embalagens iguais à pedida o anúncio traz ("Papel higiênico com 04 rolos" → 4)."""
+    if not word:
+        return 1
+    found = [int(n) for n in re.findall(rf"\b(\d{{1,3}})\s*{re.escape(word)}(?:s|es)?\b", plain(title))]
+    return max(found) if found else 1
 
 
 def need(item_name: str, requested: str) -> Need | None:
@@ -122,11 +146,11 @@ def need(item_name: str, requested: str) -> Need | None:
         if (re.findall(r"[a-z]+", rest) or [""])[0] in OTHER_MEASURES:
             return None                             # "4 metros": medida que o anúncio não costuma dizer igual
         if _is_container(rest):
-            return Need("containers", count, each_pack=max(each_pack, _pack(rest)))
+            return Need("containers", count, each_pack=max(each_pack, _pack(rest)), word=_singular(_first_word(rest)))
     if count <= 0:
         return None
     if _is_container(item_name or ""):
-        return Need("containers", count, each_pack=each_pack)
+        return Need("containers", count, each_pack=each_pack, word=_singular(_first_word(item_name)))
     return Need("units", count * each_pack)
 
 
@@ -142,9 +166,9 @@ def plan(want: Need | None, title: str) -> Plan | None:
         per = got[1] * pack
         qty = max(1, math.ceil(round(want.amount / per, 6)))
         left = qty * per - want.amount
-        pack_text = MEASURE_LABEL[want.unit].format(_fmt(per))
+        pack_text = measure_label(want.unit, per)
         return Plan(min(qty, MAX_QTY), want.label, pack_text,
-                    f"sobram {MEASURE_LABEL[want.unit].format(_fmt(left))}" if left > 0 else "")
+                    f"sobram {measure_label(want.unit, left)}" if left > 0 else "")
     if want.kind == "containers":
         # A escola diz a quantidade de embalagens. Só convertemos quando os dois lados dizem quantas unidades vêm.
         if want.each_pack > 1 and pack > 1 and pack != want.each_pack:
@@ -152,6 +176,12 @@ def plan(want: Need | None, title: str) -> Plan | None:
             qty = max(1, math.ceil(units / pack))
             left = qty * pack - units
             return Plan(min(qty, MAX_QTY), f"{_fmt(units)} un.", f"c/ {pack} un.", f"sobram {_fmt(left)} un." if left > 0 else "")
+        same = _count_of(want.word, title)          # "4 rolos" pedidos, anúncio "com 6 rolos"
+        if same > 1:
+            qty = max(1, math.ceil(want.amount / same))
+            left = qty * same - want.amount
+            return Plan(min(qty, MAX_QTY), want.label, f"{same} {want.word}s",
+                        f"sobram {_fmt(left)}" if left > 0 else "")
         qty = max(1, math.ceil(want.amount))
         return Plan(min(qty, MAX_QTY), want.label, "")
     qty = max(1, math.ceil(want.amount / pack))

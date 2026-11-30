@@ -1,0 +1,2603 @@
+{
+ "school": "CPCM",
+ "school_aliases": [
+  "Centro Pedagógico Cecília Meireles",
+  "Colégio CPCM"
+ ],
+ "year": 2027,
+ "source": "Planilha Material escolar 2027 – CPCM por turma (PDF da escola). Livros literários e a lista de leitura do 3º ao 9º ficam de fora.",
+ "lists": [
+  {
+   "grade": "Maternal II",
+   "notes": "Colocar nome em todo material individual.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "40 folhas",
+     "name": "Folhas A3 encadernadas (caderno ou bloco de desenho A3)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno pequeno brochura capa dura (recados)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1 caixa",
+     "name": "Giz de cera (caixa)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel atômico 12 cores (jogo)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta de papelão com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "20 folhas",
+     "name": "Papel color set A4",
+     "color": "laranja"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta polionda com alça",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Toalha de mão pequena",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Jogo americano de tecido para o lanche (1 peça)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "50 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "30 folhas",
+     "name": "Papel color set estampado A4 (xadrez, bolinha ou listrado)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "15 folhas",
+     "name": "Papel fotográfico A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10",
+     "name": "Plástico para plastificação A4 (polaseal)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1 pacote",
+     "name": "Papel ofício colorido A3",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1 pacote",
+     "name": "Lenço umedecido",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "500 folhas",
+     "name": "Papel ofício 2",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "25 folhas",
+     "name": "Papel ofício A3",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "50 folhas",
+     "name": "Papel criativo colorido",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Massinha de modelar soft 180 g",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Tinta guache 250 ml",
+     "color": "amarelo pêssego, amarelo limão ou amarelo ouro (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola com glitter (brilho cola)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4",
+     "name": "Cola colorida",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cartolina",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Kit de animais da fazenda de plástico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel fantasia",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 folhas",
+     "name": "Papel color set",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel cartão",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA com glitter",
+     "color": "prata"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel color set estampado tamanho cartolina (bolinha, listrado ou xadrez)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 folhas",
+     "name": "Papel crepom",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Carrinho (só para menino)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Boneca (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Jogo de panelinha (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Kit de frutinhas com velcro",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Trincha",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 pacotes",
+     "name": "Balão nº 9",
+     "color": "laranja ou transparente (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Balão bubble 30 cm",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Palito de churrasco",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "Maternal III",
+   "notes": "Colocar nome em todo material individual.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Caderno de desenho A3 50 folhas (encadernado)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno pequeno brochura capa dura (recados)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno brochura capa dura grande 96 folhas",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel atômico 12 cores (jogo)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Lápis de cor grosso jumbo (caixa)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1 caixa",
+     "name": "Giz de cera (caixa)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura sem ponta",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Borracha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta de papelão com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta polionda com alça",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Toalha de mão pequena",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Jogo americano de tecido para o lanche (1 peça)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "30 folhas",
+     "name": "Papel color set A4",
+     "color": "vermelho"
+    },
+    {
+     "section": "individual",
+     "requested": "25 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "30 folhas",
+     "name": "Papel color set estampado A4 (xadrez, bolinha ou listrado)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "20 folhas",
+     "name": "Papel fotográfico adesivo A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10",
+     "name": "Plástico para plastificação A4 (polaseal)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1 pacote",
+     "name": "Papel ofício colorido A3",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel ofício 2",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "50 folhas",
+     "name": "Papel criativo colorido (Filipinho, Ecopaper Lumini ou Tili Paper)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Massinha de modelar soft 180 g 12 cores",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Tinta guache 250 ml",
+     "color": "lilás, cinza ou vermelho (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Cola colorida",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 folhas",
+     "name": "Papel crepom",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel fantasia",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 folhas",
+     "name": "Papel de seda",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel color set",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel cartão",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola com glitter (brilho cola)",
+     "color": "prata ou dourada"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Folha de EVA",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA com glitter",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cartolina",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Palito de picolé colorido",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 pacotes",
+     "name": "Balão nº 9",
+     "color": "dourado ou vermelho (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Palito de churrasco",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Carrinho (só para menino)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Boneca (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Jogo de panelinha (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Kit de frutinhas com velcro",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Trincha",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Pincel nº 14",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Balão redondo nº 16",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "1º Período",
+   "notes": "Colocar nome em todo material individual. Usar apenas lancheira.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno brochura capa dura grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno de desenho grande 96 folhas",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno pequeno brochura capa dura (recados)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel atômico 12 cores (jogo)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Lápis de cor grande 24 cores (Faber-Castell ou Norma)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Borracha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura sem ponta",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta de papelão com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta polionda com alça",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Toalha de mão pequena",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Jogo americano de tecido para o lanche (1 peça)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "50 folhas",
+     "name": "Papel color set A4",
+     "color": "azul"
+    },
+    {
+     "section": "individual",
+     "requested": "30 folhas",
+     "name": "Papel color set estampado A4 (xadrez, bolinha ou listrado)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "15 folhas",
+     "name": "Papel fotográfico A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "5",
+     "name": "Plástico para plastificação A4 (polaseal)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "50 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1 pacote",
+     "name": "Folha mágica sem tema (pacote com 5 folhas)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1 pacote",
+     "name": "Papel ofício colorido A3",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel ofício 2",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "50 folhas",
+     "name": "Papel criativo colorido",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Massinha de modelar 180 g",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Tinta guache 250 ml",
+     "color": "branco ou verde (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Cola colorida",
+     "color": "vermelha"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 rolo",
+     "name": "Fita adesiva colorida (durex colorido)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel crepom",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel fantasia",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola com glitter (brilho cola)",
+     "color": "prata ou dourada"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel color set",
+     "color": "verde"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel cartão",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA",
+     "color": "preta"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA com glitter",
+     "color": "preta"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel color set listrado tamanho cartolina",
+     "color": "vermelho"
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Cartolina",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "verde claro"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Carrinho (só para menino)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Boneca (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Jogo de panelinha (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Kit de frutinhas com velcro",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Kit de animais da fazenda de plástico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 pacotes",
+     "name": "Balão nº 9",
+     "color": "amarelo, marrom, verde ou prata (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Trincha",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Balão redondo nº 16",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "2º Período",
+   "notes": "Colocar nome em todo material individual. Usar apenas lancheira.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Caderno brochura capa dura grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno de desenho grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno pequeno brochura capa dura (recados)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel atômico 12 cores (jogo)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Lápis de cor grande 12 cores",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca com capa",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Estojo (bolsinha para lápis)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura sem ponta",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta de papelão com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta polionda com alça",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Toalha de mão pequena",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Jogo americano de tecido para o lanche (1 peça)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "30 folhas",
+     "name": "Papel color set A4",
+     "color": "cinza"
+    },
+    {
+     "section": "individual",
+     "requested": "10 folhas",
+     "name": "Papel fotográfico A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "50 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador com depósito",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "30 folhas",
+     "name": "Papel color set estampado A4 (xadrez, bolinha ou listrado)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel ofício 2",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Massinha de modelar (caixa)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Tinta guache 250 ml",
+     "color": "azul, roxo ou branco (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola colorida",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel crepom",
+     "color": "verde ou laranja (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel color set",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA com glitter",
+     "color": "dourada"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel cartão",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "50 folhas",
+     "name": "Papel criativo colorido",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4",
+     "name": "Cartolina",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel color set estampado bolinha tamanho cartolina",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Carrinho (só para menino)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Boneca (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Jogo de panelinha (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Kit de animais selvagens ou da fazenda",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Rolinho de pintura pequeno",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 pacotes",
+     "name": "Balão nº 9",
+     "color": "branco, verde claro ou verde escuro (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Balão bubble 30 cm ou 45 cm (conforme a turma)",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "1º Ano",
+   "notes": "Colocar nome em todo material individual. Não usar caderno de arame. Livro literário em letra bastão.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "7",
+     "name": "Caderno brochura capa dura grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno de desenho grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda escolar um dia por página",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Lápis de cor grande 24 cores",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura sem ponta",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola bastão",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta de papelão com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta fina com elástico",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Toalha de mão pequena",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Jogo americano de tecido para o lanche (1 peça)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10",
+     "name": "Plástico para plastificação A4 (polaseal)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "50 folhas",
+     "name": "Papel color set A4",
+     "color": "preto"
+    },
+    {
+     "section": "individual",
+     "requested": "30 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Bloco pautado espiral",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "20 folhas",
+     "name": "Papel fotográfico A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "15 folhas",
+     "name": "Papel color set estampado A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta catálogo preta 50 plásticos",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel nº 14 ou nº 16",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno de caligrafia Alibombom",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Tinta guache 250 ml",
+     "color": "verde claro, branco ou verde escuro (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Massinha de modelar soft 180 g",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Cola colorida",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 folhas",
+     "name": "Papel color set",
+     "color": "rosa"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA com glitter",
+     "color": "azul"
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Cartolina",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Carrinho (só para menino)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Boneca (só para menina)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Balão nº 9",
+     "color": "azul claro, azul escuro, rosa escuro ou rosa claro (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "azul claro"
+    }
+   ]
+  },
+  {
+   "grade": "2º Ano",
+   "notes": "Colocar nome em todo material individual. Não usar caderno de arame.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "7",
+     "name": "Caderno brochura capa dura",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda escolar um dia por página",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta fina com elástico",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Lápis de cor grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola bastão",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura sem ponta",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "20 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Régua 30 cm",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta catálogo preta 50 plásticos",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10 folhas",
+     "name": "Papel fotográfico A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Bloco pautado espiral",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "50 folhas",
+     "name": "Papel color set A4",
+     "color": "preto"
+    },
+    {
+     "section": "individual",
+     "requested": "5",
+     "name": "Plástico para plastificação A4 (polaseal)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel permanente preto ponta média 2 mm",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Jogo americano de tecido para o lanche (1 peça)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno de caligrafia Alibombom",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4",
+     "name": "Cartolina",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Tinta guache 250 ml",
+     "color": "amarelo ouro, amarelo limão ou amarelo pêssego (conforme a turma)"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA",
+     "color": "preta"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2 folhas",
+     "name": "Papel color set",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel color set estampado tamanho cartolina (xadrez, bolinha ou listrado)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "laranja"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 pacote",
+     "name": "Balão nº 9",
+     "color": "roxo, branco, vermelho, verde ou azul (conforme a turma)"
+    }
+   ]
+  },
+  {
+   "grade": "3º Ano",
+   "notes": "Colocar nome em todo material individual. Não usar caderno de arame.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "8",
+     "name": "Caderno brochura capa dura",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda escolar um dia por página",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta fina com elástico",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Lápis de cor grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola bastão",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura sem ponta",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "20 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Régua 30 cm",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta catálogo preta 50 plásticos",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10 folhas",
+     "name": "Papel fotográfico A4",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Bloco pautado espiral",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "50 folhas",
+     "name": "Papel color set A4",
+     "color": "preto"
+    },
+    {
+     "section": "individual",
+     "requested": "5",
+     "name": "Plástico para plastificação A4 (polaseal)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel permanente preto ponta média 2 mm",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno de caligrafia Alibombom",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Cartolina",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel color set",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA",
+     "color": "amarela"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "verde escuro"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Tinta guache",
+     "color": "vermelha"
+    }
+   ]
+  },
+  {
+   "grade": "4º Ano",
+   "notes": "Colocar nome em todo material individual. Não usar caderno de arame.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "8",
+     "name": "Caderno brochura capa dura",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda escolar um dia por página",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Lápis de cor grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura sem ponta",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Régua 30 cm transparente",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta com elástico",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Refil de folhas para fichário (bloco)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caneta marca-texto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel chato nº 12, nº 14 ou nº 16",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel permanente preto ponta média 2 mm",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno de caligrafia Jandaia",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "25 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Cartolina",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Tinta guache 250 ml",
+     "color": "vermelha"
+    },
+    {
+     "section": "coletivo",
+     "requested": "50 folhas",
+     "name": "Papel color set A4",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 folha",
+     "name": "Papel cartão",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "vermelho"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA tamanho cartolina",
+     "color": "cinza"
+    },
+    {
+     "section": "coletivo",
+     "requested": "10 folhas",
+     "name": "Papel fotográfico A4",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "5º Ano",
+   "notes": "Colocar nome em todo material individual. Não usar caderno de arame.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "8",
+     "name": "Caderno brochura capa dura",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda escolar um dia por página",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "4",
+     "name": "Pasta com grampo",
+     "color": "vermelha"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Lápis de cor grande",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura sem ponta",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Régua 30 cm transparente",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pasta com elástico",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Refil de folhas para fichário (bloco)",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caneta marca-texto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel chato nº 12, nº 14 ou nº 16",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Pincel permanente preto ponta média 2 mm",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caderno de caligrafia Jandaia",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "25 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "3",
+     "name": "Cartolina",
+     "color": "branca"
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Tinta guache 250 ml",
+     "color": "vermelha"
+    },
+    {
+     "section": "coletivo",
+     "requested": "50 folhas",
+     "name": "Papel color set A4",
+     "color": "preto"
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 metros",
+     "name": "TNT",
+     "color": "vermelho"
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente fino",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1",
+     "name": "Folha de EVA tamanho cartolina",
+     "color": "cinza"
+    },
+    {
+     "section": "coletivo",
+     "requested": "10 folhas",
+     "name": "Papel fotográfico A4",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "6º Ano",
+   "notes": "Colocar nome em todo material individual.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "7",
+     "name": "Caderno",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Régua",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Esquadro",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Transferidor 360°",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10 folhas",
+     "name": "Folha quadriculada",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caneta marca-texto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Caneta esferográfica",
+     "color": "1 azul e 1 preta"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Dicionário inglês-português / português-inglês",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Minidicionário Aurélio (Nova Fronteira, nova ortografia)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "10",
+     "name": "Envelope pardo tamanho ofício 2",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "20 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 rolo",
+     "name": "Fita crepe",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "7º Ano",
+   "notes": "Colocar nome em todo material individual.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "7",
+     "name": "Caderno",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Régua",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Esquadro",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Transferidor 360°",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10 folhas",
+     "name": "Folha quadriculada",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caneta marca-texto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Caneta esferográfica",
+     "color": "1 azul e 1 preta"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Dicionário inglês-português / português-inglês",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Minidicionário Aurélio (Nova Fronteira, nova ortografia)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "10",
+     "name": "Envelope pardo tamanho ofício 2",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "20 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 rolo",
+     "name": "Fita de embalagem",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "8º Ano",
+   "notes": "Colocar nome em todo material individual.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "7",
+     "name": "Caderno",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Régua",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Esquadro",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Transferidor 360°",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10 folhas",
+     "name": "Folha quadriculada",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caneta marca-texto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Caneta esferográfica",
+     "color": "1 azul e 1 preta"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Dicionário inglês-português / português-inglês",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Minidicionário Aurélio (Nova Fronteira, nova ortografia)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "10",
+     "name": "Envelope pardo tamanho ofício 2",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "20 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 rolo",
+     "name": "Fita de embalagem",
+     "color": ""
+    }
+   ]
+  },
+  {
+   "grade": "9º Ano",
+   "notes": "Colocar nome em todo material individual.",
+   "items": [
+    {
+     "section": "individual",
+     "requested": "7",
+     "name": "Caderno",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Agenda",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Lápis preto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Borracha branca",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Cola branca 90 g",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Tesoura",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Apontador",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Régua",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Esquadro",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Transferidor 360°",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "10 folhas",
+     "name": "Folha quadriculada",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Caneta marca-texto",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "2",
+     "name": "Caneta esferográfica",
+     "color": "1 azul e 1 preta"
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Garrafinha",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Dicionário inglês-português / português-inglês",
+     "color": ""
+    },
+    {
+     "section": "individual",
+     "requested": "1",
+     "name": "Minidicionário Aurélio (Nova Fronteira, nova ortografia)",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1000 folhas",
+     "name": "Papel sulfite A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "10",
+     "name": "Envelope pardo tamanho ofício 2",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "2",
+     "name": "Bastão de cola quente",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "20 folhas",
+     "name": "Papel 60k branco A4",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "4 rolos",
+     "name": "Papel higiênico",
+     "color": ""
+    },
+    {
+     "section": "coletivo",
+     "requested": "1 rolo",
+     "name": "Fita de embalagem",
+     "color": ""
+    }
+   ]
+  }
+ ]
+}

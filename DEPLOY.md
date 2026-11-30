@@ -172,6 +172,19 @@ Qualquer mini PC ou notebook com Windows 10/11 ou Linux, 4 GB de RAM, ligado na 
 
 Quando a extensão mudar (versão nova na `main`), atualize a pasta `extension` no robô, clique em Recarregar em `chrome://extensions` e aperte F5 no painel.
 
+## 9. Criar listas escolares de uma vez
+
+`deploy/importar-listas.py` cria listas a partir de um arquivo JSON (ex.: `deploy/listas/cpcm-2027.json`, as 13 séries do CPCM 2027) pela API do painel, com o seu login. Lista que já existe (mesma escola, série e ano) é pulada; nada é apagado.
+
+```sh
+cd ~/autopost
+python3 deploy/importar-listas.py deploy/listas/cpcm-2027.json --ensaiar   # mostra o que faria
+python3 deploy/importar-listas.py deploy/listas/cpcm-2027.json             # cria
+python3 deploy/importar-listas.py deploy/listas/cpcm-2027.json --completar # acrescenta só os itens que faltam
+```
+
+Pede o e-mail e a senha do painel na hora. `--escola "Nome"` força o nome da escola (por padrão usa o que já estiver no painel, se bater com o arquivo). No arquivo, `requested` é o "como a escola pede" (`4`, `40 folhas`, `2 pacotes`, `4 rolos`, `4 metros`): é dele que o painel calcula quanto comprar de cada anúncio.
+
 ## Cuidados
 
 - O repositório no GitHub está **público**: qualquer pessoa vê o código. Nenhum segredo vai para o git, mas considere torná-lo privado (Settings > General > Danger Zone > Change visibility) e use a chave de leitura da seção 2.

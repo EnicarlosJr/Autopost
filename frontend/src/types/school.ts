@@ -2,6 +2,8 @@ export type SchoolSection = 'coletivo' | 'individual';
 
 export type SchoolOption = {
   slot: number; label: string; buy_qty: number; watch: boolean; last_error: string;
+  /** Quantidade calculada pelo pedido da escola x embalagem do anúncio (falso quando você digitou). */
+  qty_auto: boolean; auto_qty: number | null; qty_note: string;
   product_id: number; title: string; status: string; price: number | null; original_price: number | null; price_note: string;
   store: string; image_url: string; image_source_url: string; original_url: string; affiliate_url: string;
   has_affiliate_link: boolean; catalog_id: string; captured_at: string | null;
@@ -12,6 +14,8 @@ export type SchoolSuggestion = {
   listing_id: number; external_id: string; url: string; link: string; title: string; price: number; original_price: number | null;
   price_note: string; regular_price?: number | null; image_url: string; seller: string; rating: number | null; sold: number | null; official_store: boolean;
   fulfillment: boolean; free_shipping: boolean; catalog_product_id: string | null; score: number; signals: string[];
+  /** Quantas vezes comprar para cumprir o pedido da escola e o custo total (preço do cartão x quantidade). */
+  buy_qty?: number; cost?: number; qty_note?: string;
 };
 
 export type SchoolSearch = {
@@ -21,7 +25,7 @@ export type SchoolSearch = {
 };
 
 export type SharedProductUse = {list_id: number; school: string; grade: string; year: number; item_id: number; item_name: string; slot: number; label: string};
-export type SharedProduct = Omit<SchoolOption, 'slot' | 'label' | 'buy_qty' | 'watch'> & {uses: SharedProductUse[]; errors: string[]};
+export type SharedProduct = Omit<SchoolOption, 'slot' | 'label' | 'buy_qty' | 'qty_auto' | 'auto_qty' | 'qty_note' | 'watch'> & {uses: SharedProductUse[]; errors: string[]};
 
 export type SchoolItem = {id: number; section: SchoolSection; name: string; requested: string; color: string; position: number; options: SchoolOption[]; search: SchoolSearch | null};
 

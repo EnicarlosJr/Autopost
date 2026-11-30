@@ -182,6 +182,19 @@ export function SchoolListsPage() {
 
 // ------------------------------------------------------------------ editor
 
+/** Ao trocar o produto, a quantidade digitada por você continua; a automática é recalculada pelo novo anúncio. */
+const manualQty = (option?: SchoolOption) => option && !option.qty_auto ? {buy_qty: option.buy_qty} : {};
+
+function QtyNote({option, onAuto}: {option: SchoolOption; onAuto: () => void}) {
+  if (option.qty_auto) return option.qty_note
+    ? <Typography fontSize={12} color="text.secondary">Quantidade: {option.qty_note}</Typography> : null;
+  if (option.auto_qty == null || option.auto_qty === option.buy_qty) return null;
+  return <Stack direction="row" alignItems="center" gap={.5} flexWrap="wrap">
+    <Typography fontSize={12} color="warning.dark">Pelo pedido da escola seriam {option.auto_qty} ({option.qty_note}).</Typography>
+    <Button size="small" sx={{minWidth: 0, px: .75, py: 0}} onClick={onAuto}>Usar {option.auto_qty}</Button>
+  </Stack>;
+}
+
 function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {list: SchoolList; item: SchoolItem; slot: number; option?: SchoolOption;
   onChange: (list: SchoolList) => void; onError: (m: string) => void; onNotice: (m: string) => void}) {
   const [url, setUrl] = useState(''), [busy, setBusy] = useState(''), [editing, setEditing] = useState(false), [picking, setPicking] = useState(false);
@@ -192,7 +205,7 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
   const reload = async () => onChange((await api.get<SchoolList>(`/school-lists/${list.id}`)).data);
   const save = () => run('Lendo o produto…', async () => {
     const r = await api.put<SchoolList & {product_id: number}>(`/school-lists/items/${item.id}/options/${slot}`,
-      {url: url.trim(), label: option?.label || '', buy_qty: option?.buy_qty || 1, watch: option?.watch ?? true});
+      {url: url.trim(), label: option?.label || '', ...manualQty(option), watch: option?.watch ?? true});
     onChange(r.data); setUrl(''); setEditing(false);
     const saved = r.data.items.find(i => i.id === item.id)?.options.find(o => o.slot === slot);
     if (saved) {
@@ -219,7 +232,7 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
     <SharedProductPicker open={picking} onClose={() => setPicking(false)} onPick={p => run('Salvando…', async () => {
       setPicking(false);
       const r = await api.put<SchoolList>(`/school-lists/items/${item.id}/options/${slot}`,
-        {product_id: p.product_id, label: option?.label || '', buy_qty: option?.buy_qty || 1, watch: option?.watch ?? true});
+        {product_id: p.product_id, label: option?.label || '', ...manualQty(option), watch: option?.watch ?? true});
       onChange(r.data); setEditing(false); onNotice('Produto da outra lista usado aqui. Uma leitura de preço vale para as duas.');
     })}/>
   </Box>;
@@ -228,10 +241,13 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
     <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
       <TextField size="small" variant="standard" value={option.label} inputProps={{'aria-label': 'Nome da opção', maxLength: 40}}
         onChange={e => onChange(replaceOption(list, item, slot, {label: e.target.value}))} onBlur={e => patch({label: e.target.value})} sx={{maxWidth: 140}}/>
-      <TextField size="small" type="number" label="Qtd." value={option.buy_qty} sx={{width: 72}} inputProps={{min: 1, max: 999}}
-        onChange={e => onChange(replaceOption(list, item, slot, {buy_qty: Math.max(1, Number(e.target.value) || 1)}))}
-        onBlur={e => patch({buy_qty: Math.max(1, Number(e.target.value) || 1)})}/>
+      <Tooltip title={option.qty_auto ? 'Calculada pelo pedido da escola e pela embalagem do anúncio. Digite para fixar outra.' : 'Quantidade digitada por você.'}>
+        <TextField size="small" type="number" label={option.qty_auto && option.auto_qty != null ? 'Qtd. (auto)' : 'Qtd.'} value={option.buy_qty} sx={{width: 88}} inputProps={{min: 1, max: 999}}
+          onChange={e => onChange(replaceOption(list, item, slot, {buy_qty: Math.max(1, Number(e.target.value) || 1), qty_auto: false}))}
+          onBlur={e => { const qty = Math.max(1, Number(e.target.value) || 1); if (!option.qty_auto || qty !== option.auto_qty) patch({buy_qty: qty}); }}/>
+      </Tooltip>
     </Stack>
+    <QtyNote option={option} onAuto={() => patch({qty_auto: true})}/>
     <Stack direction="row" gap={1.25}>
       {option.image_url
         ? <Box component="img" src={option.image_url} alt="" sx={{width: 72, height: 72, objectFit: 'contain', borderRadius: 1.5, border: `1px solid ${tokens.line}`, flexShrink: 0, bgcolor: '#fff'}}/>
@@ -296,7 +312,9 @@ function SuggestionRow({s, action, busy, onUse, onDismiss}: {s: SchoolSuggestion
     </Stack>
     <Stack direction="row" gap={1} alignItems="center" justifyContent="flex-end">
       <Box textAlign="right" maxWidth={240}><PriceTag price={s.price} original={s.original_price} note={s.price_note} size="sm"/>
-        <PaymentNote note={s.price_note} regular={s.regular_price} price={s.price}/></Box>
+        <PaymentNote note={s.price_note} regular={s.regular_price} price={s.price}/>
+        {s.buy_qty != null && s.buy_qty > 1 && s.cost != null && <Tooltip title={s.qty_note || ''}>
+          <Typography fontSize={12} fontWeight={700}>Comprar {s.buy_qty}: {brl(s.cost)}</Typography></Tooltip>}</Box>
       <Button size="small" variant="contained" disabled={busy} onClick={onUse}>{action}</Button>
       <Button size="small" component="a" href={s.link} target="_blank" rel="noopener">Ver</Button>
       <Button size="small" color="inherit" disabled={busy} onClick={onDismiss}>Descartar</Button>
@@ -680,7 +698,7 @@ function ReplaceDialog({product, onClose, onDone}: {product: SharedProduct | nul
       const r = await api.post<{replaced: number; product_id: number}>(`/school-lists/products/${product.product_id}/replace`, {url: url.trim()});
       const lists = (await api.get<SharedProduct[]>('/school-lists/products')).data;
       const fresh = lists.find(p => p.product_id === r.data.product_id);
-      const warning = fresh ? await readWithLink({...fresh, slot: 0, label: '', buy_qty: 1, watch: true}).catch(e => apiError(e, 'erro na leitura')) : '';
+      const warning = fresh ? await readWithLink({...fresh, slot: 0, label: '', buy_qty: 1, qty_auto: true, auto_qty: null, qty_note: '', watch: true}).catch(e => apiError(e, 'erro na leitura')) : '';
       onDone(`Produto trocado em ${r.data.replaced} opção(ões).${warning ? ' ' + warning : ''}`);
     } catch (e) { setError(apiError(e, 'Não foi possível trocar.')); }
     finally { setBusy(false); }
@@ -710,7 +728,7 @@ export function SchoolProductsPage() {
     setProgress({done: 0, total: list.length});
     let failed = 0;
     for (const [n, p] of list.entries()) {
-      const option = {...p, slot: 0, label: '', buy_qty: 1, watch: true};
+      const option = {...p, slot: 0, label: '', buy_qty: 1, qty_auto: true, auto_qty: null, qty_note: '', watch: true};
       try { if (withLink) { if (await readWithLink(option)) failed++; } else await readProduct(option); } catch { failed++; }
       setProgress({done: n + 1, total: list.length});
     }

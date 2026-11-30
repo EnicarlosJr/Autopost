@@ -15,7 +15,7 @@ from app.models.school import SchoolItemSearch, SchoolList, SchoolListItem, Scho
 from app.models.search import Listing
 from app.products.urls import normalize_product_url
 from app.publications.messages import clean_coupon
-from app.school_lists import matching
+from app.school_lists import matching, quantity
 
 SECTIONS = ("coletivo", "individual")
 DEFAULT_LABELS = ("Econômica", "Equilibrada", "Premium")
@@ -156,9 +156,20 @@ def totals(items: list[dict]) -> dict:
 
 # ---------------------------------------------------------------- banco
 
-def option_read(option: SchoolListOption, product: Product) -> dict:
+def buy_plan(option: SchoolListOption, product: Product, item: SchoolListItem | None) -> tuple[int, quantity.Plan | None]:
+    """Quantidade a comprar: a calculada pelo pedido da escola e pela embalagem do anúncio (se for automática e
+    der para calcular) ou a que você digitou."""
+    plan = quantity.plan(quantity.need(item.name, item.requested), product.title or "") if item is not None else None
+    if option.qty_auto is not False and plan is not None:
+        return plan.qty, plan
+    return max(1, option.buy_qty or 1), plan
+
+
+def option_read(option: SchoolListOption, product: Product, item: SchoolListItem | None = None) -> dict:
+    qty, plan = buy_plan(option, product, item)
     return {
-        "slot": option.slot, "label": option.label or DEFAULT_LABELS[option.slot], "buy_qty": option.buy_qty,
+        "slot": option.slot, "label": option.label or DEFAULT_LABELS[option.slot], "buy_qty": qty,
+        "qty_auto": option.qty_auto is not False, "auto_qty": plan.qty if plan else None, "qty_note": plan.note if plan else "",
         "watch": option.watch, "last_error": option.last_error or "",
         "product_id": product.id, "title": product.title, "status": product.status,
         "price": product.price, "original_price": product.original_price, "price_note": product.price_note or "",
@@ -179,8 +190,9 @@ def list_detail(db: Session, school_list: SchoolList) -> dict:
     rows = db.execute(select(SchoolListOption, Product).join(Product, Product.id == SchoolListOption.product_id)
                       .where(SchoolListOption.item_id.in_(ids)).order_by(SchoolListOption.slot)).all() if ids else []
     by_item: dict[int, list[dict]] = {}
+    item_of = {i.id: i for i in items}
     for option, product in rows:
-        by_item.setdefault(option.item_id, []).append(option_read(option, product))
+        by_item.setdefault(option.item_id, []).append(option_read(option, product, item_of.get(option.item_id)))
     searches = latest_searches(db, ids)
     out_items = []
     for i in items:
@@ -309,7 +321,7 @@ def shared_products(db: Session, owner_id: int) -> list[dict]:
         entry = out.get(product.id)
         if entry is None:
             entry = option_read(option, product)
-            for key in ("slot", "label", "buy_qty", "watch"):
+            for key in ("slot", "label", "buy_qty", "qty_auto", "auto_qty", "qty_note", "watch"):
                 entry.pop(key, None)
             entry["uses"] = []
             entry["errors"] = []
@@ -332,7 +344,10 @@ def set_option(db: Session, item: SchoolListItem, slot: int, product: Product, l
     if option is None:
         option = SchoolListOption(item_id=item.id, slot=slot, product_id=product.id)
         db.add(option)
-    if buy_qty is None:      # mesmo produto em outra opção: mesma quantidade a comprar
+    # Sem quantidade: automática (pedido da escola x embalagem do anúncio). Enquanto o anúncio não foi lido,
+    # vale a quantidade das outras opções do item.
+    option.qty_auto = buy_qty is None
+    if buy_qty is None:
         buy_qty = db.scalar(select(SchoolListOption.buy_qty).where(SchoolListOption.item_id == item.id,
                                                                    SchoolListOption.slot != slot).limit(1)) or 1
     option.product_id, option.label = product.id, (label or "").strip() or DEFAULT_LABELS[slot]
@@ -443,12 +458,18 @@ def receive_search(db: Session, search: SchoolItemSearch, items: list[dict], err
             candidates.append(_snapshot(saved[0]))
     rows = db.execute(select(SchoolListOption, Product).join(Product, Product.id == SchoolListOption.product_id)
                       .where(SchoolListOption.item_id == item.id)).all()
-    existing = [{"slot": o.slot, "price": effective_price({"price": p.price, "regular_price": p.regular_price}),
-                 "url": p.original_url, "catalog_id": catalog_id(p.original_url)} for o, p in rows if not is_unavailable(p)]
+    existing = []
+    for o, p in rows:
+        if is_unavailable(p):
+            continue
+        price = effective_price({"price": p.price, "regular_price": p.regular_price})
+        qty, _ = buy_plan(o, p, item)
+        existing.append({"slot": o.slot, "price": price, "cost": round(price * qty, 2) if price is not None else None,
+                         "url": p.original_url, "catalog_id": catalog_id(p.original_url)})
     empty = [slot for slot in (0, 1, 2) if slot not in {e["slot"] for e in existing}]
     reference = _reference(db, search, item)
     ref_title = reference.title if reference else ""
-    result = matching.pick(matching.make_reference(item.name, item.color, ref_title), candidates, existing, empty,
+    result = matching.pick(matching.make_reference(item.name, item.color, ref_title, item.requested), candidates, existing, empty,
                            reference_catalog=catalog_id(reference.original_url) if reference else "",
                            suspicious=suspicious_term)
     search.suggestions = json.dumps(result, ensure_ascii=False, default=str)
@@ -521,12 +542,23 @@ def page_data(detail: dict) -> dict:
                     "pay_kind": payment_kind(condition_label(o)) if condition_label(o) else "",
                     # Cupom do anúncio: aparece na opção, mas não entra no total (cada pessoa precisa ativar no ML).
                     "coupon": o.get("coupon") or "",
-                    "qty": o["buy_qty"], "image": o["image_source_url"], "url": buy_link_from(o)}
+                    "qty": o["buy_qty"], "qty_note": page_qty_note(o), "image": o["image_source_url"], "url": buy_link_from(o)}
                    for o in item["options"] if o["price"] is not None and not o.get("unavailable")]
         # Item sem opção com preço também aparece (fora do total), para a lista não ficar incompleta.
         items.append({"section": item["section"], "name": item["name"], "requested": item["requested"],
                       "color": item["color"], "options": options, "default": max(0, min(1, len(options) - 1))})
     return {"school": detail["school"], "grade": detail["grade"], "year": detail["year"], "items": items}
+
+
+def page_qty_note(option: dict) -> str:
+    """Para os pais: o que vem no anúncio e o que sobra ("c/ 12 un. · sobram 8 un."), quando não é só uma unidade."""
+    note = option.get("qty_note") or ""
+    if not option.get("qty_auto") or option.get("auto_qty") != option.get("buy_qty"):
+        return ""
+    parts = [p for p in note.split(" · ") if p.startswith("anúncio: ") or p.startswith("sobram ")]
+    if option.get("buy_qty") == 1 and not any(p.startswith("sobram ") for p in parts):
+        return ""                       # a embalagem é exatamente o pedido: nada a explicar
+    return " · ".join(p.replace("anúncio: ", "vem ") for p in parts)
 
 
 def buy_link_from(option: dict) -> str:
@@ -888,7 +920,7 @@ function card(it, i) {
   const each = s.qty > 1 ? brl(price) + ' cada' : '';
   return `<article class="card${s.cart ? ' done' : ''}">${img}${info}${opts}
     <div class="foot"><div class="qty"><button data-i="${i}" data-act="minus" aria-label="Diminuir quantidade">−</button><span>${s.qty}</span><button data-i="${i}" data-act="plus" aria-label="Aumentar quantidade">+</button></div>
-    <div class="price">${pct >= 5 ? `<span class="was"><span class="pct">-${pct}%</span><s>${brl(o.original_price * s.qty)}</s></span>` : ''}<b>${brl(price * s.qty)}</b>${payLine(o, s.qty)}${each ? `<span class="each">${each}</span>` : ''}</div></div>
+    <div class="price">${pct >= 5 ? `<span class="was"><span class="pct">-${pct}%</span><s>${brl(o.original_price * s.qty)}</s></span>` : ''}<b>${brl(price * s.qty)}</b>${payLine(o, s.qty)}${each ? `<span class="each">${each}</span>` : ''}${o.qty_note && s.qty === o.qty ? `<span class="each">${esc(o.qty_note)}</span>` : ''}</div></div>
     <div class="acts"><a class="buy" href="${esc(o.url)}" target="_blank" rel="noopener sponsored">Comprar no Mercado Livre</a>
     <button class="tog" data-i="${i}" data-act="cart" aria-pressed="${s.cart}">${s.cart ? '✓ No carrinho' : 'Pus no carrinho'}</button>
     <button class="link" data-i="${i}" data-act="have">Já tenho</button></div></article>`;

@@ -52,12 +52,13 @@ class OptionWrite(BaseModel):
     url: HttpUrl | None = None
     product_id: int | None = None
     label: str = Field(default="", max_length=40)
-    buy_qty: int = Field(default=1, ge=1, le=999)
+    buy_qty: int | None = Field(default=None, ge=1, le=999)    # vazio: calculada pelo pedido da escola
     watch: bool = True
 
 class OptionPatch(BaseModel):
     label: str | None = Field(default=None, max_length=40)
-    buy_qty: int | None = Field(default=None, ge=1, le=999)
+    buy_qty: int | None = Field(default=None, ge=1, le=999)   # digitar a quantidade a deixa manual
+    qty_auto: bool | None = None                              # True: volta a calcular pelo pedido da escola
     watch: bool | None = None
 
 class RefreshDone(BaseModel):
@@ -339,9 +340,14 @@ def update_option(item_id: int, slot: int, data: OptionPatch, db: Session = Depe
     option = db.scalar(select(SchoolListOption).where(SchoolListOption.item_id == item.id, SchoolListOption.slot == slot))
     if option is None:
         raise HTTPException(404, "Opção não encontrada")
-    for key, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    for key, value in changes.items():
         if value is not None:
             setattr(option, key, value.strip() if isinstance(value, str) else value)
+    if changes.get("qty_auto") is True:
+        option.qty_auto = True
+    elif changes.get("buy_qty") is not None:
+        option.qty_auto = False
     db.commit()
     return service.list_detail(db, _list(db, user, item.list_id))
 

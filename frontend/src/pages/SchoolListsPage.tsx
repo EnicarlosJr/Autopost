@@ -15,7 +15,6 @@ import {tokens} from '../theme';
 
 const brl = (n: number) => n.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
 const SECTION_LABEL: Record<SchoolSection, string> = {coletivo: 'Coletivo (vai para a escola)', individual: 'Individual (fica com a criança)'};
-const SLOTS = [0, 1, 2];
 
 function ago(iso: string | null): string {
   if (!iso) return 'preço ainda não lido';
@@ -204,9 +203,10 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
   };
   const reload = async () => onChange((await api.get<SchoolList>(`/school-lists/${list.id}`)).data);
   const save = () => run('Lendo o produto…', async () => {
-    const r = await api.put<SchoolList & {product_id: number}>(`/school-lists/items/${item.id}/options/${slot}`,
+    const r = await api.put<SchoolList & {product_id: number; spread?: number}>(`/school-lists/items/${item.id}/options/${slot}`,
       {url: url.trim(), label: option?.label || '', ...manualQty(option), watch: option?.watch ?? true});
     onChange(r.data); setUrl(''); setEditing(false);
+    if (r.data.spread) onNotice(`Também escolhido em ${r.data.spread} lista(s) com o mesmo item.`);
     const saved = r.data.items.find(i => i.id === item.id)?.options.find(o => o.slot === slot);
     if (saved) {
       setBusy('Lendo e gerando o link…');
@@ -231,9 +231,10 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
     </Stack>
     <SharedProductPicker open={picking} onClose={() => setPicking(false)} onPick={p => run('Salvando…', async () => {
       setPicking(false);
-      const r = await api.put<SchoolList>(`/school-lists/items/${item.id}/options/${slot}`,
+      const r = await api.put<SchoolList & {spread?: number}>(`/school-lists/items/${item.id}/options/${slot}`,
         {product_id: p.product_id, label: option?.label || '', ...manualQty(option), watch: option?.watch ?? true});
-      onChange(r.data); setEditing(false); onNotice('Produto da outra lista usado aqui. Uma leitura de preço vale para as duas.');
+      onChange(r.data); setEditing(false);
+      onNotice(`Produto de outra lista usado aqui${r.data.spread ? ` e em mais ${r.data.spread} lista(s) com o mesmo item` : ''}. Uma leitura de preço vale para todas.`);
     })}/>
   </Box>;
   const stale = !option.captured_at;
@@ -296,7 +297,15 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
 }
 
 const SLOT_NAME = (item: SchoolItem, slot: number) =>
-  item.options.find(o => o.slot === slot)?.label || ['Econômica', 'Equilibrada', 'Premium'][slot];
+  item.options.find(o => o.slot === slot)?.label || (item.section === 'individual' ? `Opção ${slot + 1}` : ['Econômica', 'Equilibrada', 'Premium'][slot] || `Opção ${slot + 1}`);
+/** Opções que aparecem no item: no coletivo as 3; no individual as preenchidas e mais uma vazia (até o máximo). */
+function slotsOf(item: SchoolItem): number[] {
+  if (item.section !== 'individual') return [0, 1, 2];
+  const used = item.options.map(o => o.slot);
+  const next = Array.from({length: item.max_options || 8}, (_, i) => i).find(i => !used.includes(i));
+  return [...used, ...(next === undefined ? [] : [next])].sort((a, b) => a - b);
+}
+const freeSlot = (item: SchoolItem) => Array.from({length: item.max_options || 3}, (_, i) => i).find(i => !item.options.some(o => o.slot === i));
 
 function SuggestionRow({s, action, busy, onUse, onDismiss}: {s: SchoolSuggestion; action: string; busy: boolean; onUse: () => void; onDismiss: () => void}) {
   return <Stack direction={{xs: 'column', sm: 'row'}} gap={1.25} alignItems={{sm: 'center'}} sx={{p: 1, borderRadius: 1.5, border: `1px solid ${tokens.line}`, bgcolor: '#fff'}}>
@@ -377,8 +386,9 @@ function Suggestions({list, item, onChange, onError, onNotice}: {list: SchoolLis
     </Box>)}
     {search && search.cheaper.length > 0 && <Box mt={1.25}>
       <Typography fontSize={13} fontWeight={600} mb={.75} color="success.main">Mais barato que as opções atuais</Typography>
-      <Stack gap={.75}>{search.cheaper.map(s => <SuggestionRow key={s.listing_id} s={s} busy={busy} action={`Trocar a ${SLOT_NAME(item, 0)}`}
-        onUse={() => use(s, 0)} onDismiss={() => dismiss(s)}/>)}</Stack>
+      <Stack gap={.75}>{search.cheaper.map(s => { const extra = item.section === 'individual' ? freeSlot(item) : undefined;
+        return <SuggestionRow key={s.listing_id} s={s} busy={busy} action={extra !== undefined ? `Adicionar como ${SLOT_NAME(item, extra)}` : `Trocar a ${SLOT_NAME(item, 0)}`}
+          onUse={() => use(s, extra ?? 0)} onDismiss={() => dismiss(s)}/>; })}</Stack>
     </Box>}
   </Box>;
 }
@@ -391,7 +401,7 @@ function ItemCard({list, item, onChange, onError, onNotice}: {list: SchoolList; 
   const confirm = useConfirm();
   const [name, setName] = useState(item.name), [requested, setRequested] = useState(item.requested), [color, setColor] = useState(item.color);
   useEffect(() => { setName(item.name); setRequested(item.requested); setColor(item.color); }, [item.name, item.requested, item.color]);
-  const save = async (body: Record<string, string>) => {
+  const save = async (body: Record<string, string | boolean>) => {
     try { onChange((await api.patch<SchoolList>(`/school-lists/items/${item.id}`, body)).data); }
     catch (e) { onError(apiError(e, 'Não foi possível salvar o item.')); }
   };
@@ -400,6 +410,12 @@ function ItemCard({list, item, onChange, onError, onNotice}: {list: SchoolList; 
     try { onChange((await api.delete<SchoolList>(`/school-lists/items/${item.id}`)).data); } catch (e) { onError(apiError(e, 'Não foi possível excluir.')); }
   };
   const bySlot = new Map(item.options.map(o => [o.slot, o]));
+  const twinsWithOptions = item.same.filter(t => t.options > 0 && t.linked);
+  const copy = async () => {
+    try { const r = await api.post<SchoolList & {copied: number}>(`/school-lists/items/${item.id}/copy-from-same`); onChange(r.data);
+      onNotice(`${r.data.copied} opção(ões) trazida(s) do mesmo item em outra lista.`); }
+    catch (e) { onError(apiError(e, 'Não foi possível copiar.')); }
+  };
   return <Card sx={{p: 2}}>
     <Stack direction={{xs: 'column', md: 'row'}} gap={1.5} alignItems={{md: 'center'}} mb={1.5}>
       <TextField size="small" label="Item" value={name} onChange={e => setName(e.target.value)} onBlur={() => name.trim() && name !== item.name && save({name})} sx={{flex: 2}}/>
@@ -408,8 +424,18 @@ function ItemCard({list, item, onChange, onError, onNotice}: {list: SchoolList; 
       <TextField size="small" label="Cor" value={color} onChange={e => setColor(e.target.value)} onBlur={() => color !== item.color && save({color})} sx={{flex: 1}}/>
       <IconButton aria-label={`Excluir ${item.name}`} onClick={remove}><DeleteIcon/></IconButton>
     </Stack>
+    {item.same.length > 0 && <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" mb={1.5}
+      sx={{px: 1.25, py: .75, borderRadius: 1.5, bgcolor: item.linked ? '#EEF4FF' : tokens.paper}}>
+      <Tooltip title={item.same.map(t => `${t.grade}${t.year !== list.year ? ` ${t.year}` : ''}${t.school && t.school !== list.school ? ` (${t.school})` : ''}`).join(', ')}>
+        <Chip size="small" variant="outlined" label={`Igual em ${item.same.length} outra(s) lista(s)`}/></Tooltip>
+      <Switch size="small" checked={item.linked} onChange={e => save({linked: e.target.checked})}
+        inputProps={{'aria-label': 'Editar junto com os iguais'}}/>
+      <Typography fontSize={13}>{item.linked ? 'Editar junto: o produto escolhido aqui vai para as outras listas.' : 'Só nesta lista.'}</Typography>
+      {item.linked && !item.options.length && twinsWithOptions.length > 0 && <Button size="small" variant="contained" onClick={copy}>
+        Usar as opções de {twinsWithOptions[0].grade} ({twinsWithOptions[0].options})</Button>}
+    </Stack>}
     <Box sx={{display: 'grid', gridTemplateColumns: {xs: '1fr', md: 'repeat(3, minmax(0, 1fr))'}, gap: 1.5}}>
-      {SLOTS.map(slot => <OptionCard key={slot} list={list} item={item} slot={slot} option={bySlot.get(slot)} onChange={onChange} onError={onError} onNotice={onNotice}/>)}
+      {slotsOf(item).map(slot => <OptionCard key={slot} list={list} item={item} slot={slot} option={bySlot.get(slot)} onChange={onChange} onError={onError} onNotice={onNotice}/>)}
     </Box>
     <Suggestions list={list} item={item} onChange={onChange} onError={onError} onNotice={onNotice}/>
     {confirm.dialog}

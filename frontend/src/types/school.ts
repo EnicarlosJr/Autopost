@@ -27,7 +27,12 @@ export type SchoolSearch = {
 export type SharedProductUse = {list_id: number; school: string; grade: string; year: number; item_id: number; item_name: string; slot: number; label: string};
 export type SharedProduct = Omit<SchoolOption, 'slot' | 'label' | 'buy_qty' | 'qty_auto' | 'auto_qty' | 'qty_note' | 'watch'> & {uses: SharedProductUse[]; errors: string[]};
 
-export type SchoolItem = {id: number; section: SchoolSection; name: string; requested: string; color: string; position: number; options: SchoolOption[]; search: SchoolSearch | null};
+/** O mesmo item (mesmo nome e cor) em outra lista sua. */
+export type SameItem = {item_id: number; list_id: number; school: string; grade: string; year: number; section: SchoolSection; linked: boolean; options: number};
+
+export type SchoolItem = {id: number; section: SchoolSection; name: string; requested: string; color: string; position: number; options: SchoolOption[]; search: SchoolSearch | null;
+  /** Editar junto: escolher um produto aqui leva o mesmo produto aos itens iguais das outras listas. */
+  linked: boolean; max_options: number; same: SameItem[]};
 
 export type SchoolTotals = Record<string, {min: number; max: number; items: number; priced: number}>;
 

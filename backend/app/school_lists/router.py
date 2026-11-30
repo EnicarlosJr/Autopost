@@ -42,6 +42,7 @@ class ItemPatch(BaseModel):
     requested: str | None = Field(default=None, max_length=120)
     color: str | None = Field(default=None, max_length=160)
     position: int | None = Field(default=None, ge=0, le=100000)
+    linked: bool | None = None          # editar junto com os iguais das outras listas
 
 class ImportText(BaseModel):
     section: str = Field(default="coletivo", pattern="^(coletivo|individual)$")
@@ -296,17 +297,35 @@ def _resolve_product(db: Session, data: OptionWrite) -> Product:
 
 @router.put("/items/{item_id}/options/{slot}")
 def set_option(item_id: int, slot: int, data: OptionWrite, db: Session = Depends(get_db), user: User = Depends(require_user)):
-    """Define o produto de uma opção. Um link novo vira produto (a extensão completa nome, foto e preço)."""
-    if slot not in (0, 1, 2):
-        raise HTTPException(422, "Cada item tem no máximo 3 opções.")
+    """Define o produto de uma opção. Um link novo vira produto (a extensão completa nome, foto e preço).
+    Com "Editar junto", os itens iguais das outras listas recebem a mesma opção."""
     item = _item(db, user, item_id)
+    _check_slot(item, slot)
     product = _resolve_product(db, data)
     service.set_option(db, item, slot, product, data.label, data.buy_qty, data.watch)
+    spread = service.spread_option(db, item, slot)
     # Produto novo na lista: procura o mesmo produto para as outras opções e um mais barato.
     service.queue_search(db, item, user.id, product.id, reason="nova_opcao")
     db.commit()
     detail = service.list_detail(db, _list(db, user, item.list_id))
-    detail["product_id"] = product.id
+    detail["product_id"], detail["spread"] = product.id, spread
+    return detail
+
+def _check_slot(item: SchoolListItem, slot: int) -> None:
+    limit = service.max_slots(item.section)
+    if not 0 <= slot < limit:
+        raise HTTPException(422, f"Este item aceita no máximo {limit} opções.")
+
+@router.post("/items/{item_id}/copy-from-same")
+def copy_from_same(item_id: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Traz para este item as opções do mesmo item em outra lista."""
+    item = _item(db, user, item_id)
+    copied = service.copy_from_twin(db, item)
+    if not copied:
+        raise HTTPException(422, "Nenhum item igual com opções nas outras listas.")
+    db.commit()
+    detail = service.list_detail(db, _list(db, user, item.list_id))
+    detail["copied"] = copied
     return detail
 
 @router.post("/items/{item_id}/search")
@@ -320,6 +339,7 @@ def search_equivalents(item_id: int, db: Session = Depends(get_db), user: User =
 @router.post("/items/{item_id}/suggestions/use")
 def use_suggestion(item_id: int, data: UseSuggestion, db: Session = Depends(get_db), user: User = Depends(require_user)):
     item = _item(db, user, item_id)
+    _check_slot(item, data.slot)
     try:
         product = service.use_suggestion(db, item, data.listing_id, data.slot)
     except LookupError as exc:
@@ -348,13 +368,25 @@ def update_option(item_id: int, slot: int, data: OptionPatch, db: Session = Depe
         option.qty_auto = True
     elif changes.get("buy_qty") is not None:
         option.qty_auto = False
+    if changes.get("label") is not None or changes.get("watch") is not None:
+        # Nome e conferência valem para os iguais com o mesmo produto; a quantidade é de cada lista.
+        for twin in service.linked_twins(db, item):
+            other = db.scalar(select(SchoolListOption).where(SchoolListOption.item_id == twin.id, SchoolListOption.slot == slot))
+            if other is not None and other.product_id == option.product_id:
+                if changes.get("label") is not None:
+                    other.label = service.slot_label(twin.section, slot, option.label)
+                if changes.get("watch") is not None:
+                    other.watch = option.watch
     db.commit()
     return service.list_detail(db, _list(db, user, item.list_id))
 
 @router.delete("/items/{item_id}/options/{slot}")
 def delete_option(item_id: int, slot: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
     item = _item(db, user, item_id)
-    db.query(SchoolListOption).filter(SchoolListOption.item_id == item.id, SchoolListOption.slot == slot).delete(synchronize_session=False)
+    option = db.scalar(select(SchoolListOption).where(SchoolListOption.item_id == item.id, SchoolListOption.slot == slot))
+    if option is not None:
+        service.spread_removal(db, item, slot, option.product_id)
+        db.delete(option)
     db.commit()
     return service.list_detail(db, _list(db, user, item.list_id))
 

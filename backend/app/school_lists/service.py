@@ -22,6 +22,20 @@ logger = logging.getLogger(__name__)
 
 SECTIONS = ("coletivo", "individual")
 DEFAULT_LABELS = ("Econômica", "Equilibrada", "Premium")
+# Coletivo: até 3 opções (Econômica, Equilibrada, Premium). Individual: os pais escolhem, então até 8, "Opção 1, 2…".
+MAX_SLOTS = {"coletivo": 3, "individual": 8}
+
+
+def max_slots(section: str) -> int:
+    return MAX_SLOTS.get(section, 3)
+
+
+def slot_label(section: str, slot: int, label: str = "") -> str:
+    """Nome da opção: o que você digitou, ou o padrão da seção (no individual, os nomes de faixa viram "Opção N")."""
+    label = (label or "").strip()
+    if section == "individual":
+        return label if label and label not in DEFAULT_LABELS else f"Opção {slot + 1}"
+    return label or (DEFAULT_LABELS[slot] if slot < len(DEFAULT_LABELS) else f"Opção {slot + 1}")
 CLAIM_MINUTES = 10
 SEARCH_LEASE_MINUTES = 10
 ERROR_BACKOFF = timedelta(hours=2)          # conferência que falhou só volta depois de 2 h
@@ -176,7 +190,7 @@ def buy_plan(option: SchoolListOption, product: Product, item: SchoolListItem | 
 def option_read(option: SchoolListOption, product: Product, item: SchoolListItem | None = None) -> dict:
     qty, plan = buy_plan(option, product, item)
     return {
-        "slot": option.slot, "label": option.label or DEFAULT_LABELS[option.slot], "buy_qty": qty,
+        "slot": option.slot, "label": slot_label(item.section if item is not None else "coletivo", option.slot, option.label), "buy_qty": qty,
         "qty_auto": option.qty_auto is not False, "auto_qty": plan.qty if plan else None, "qty_note": plan.note if plan else "",
         "watch": option.watch, "last_error": option.last_error or "",
         "product_id": product.id, "title": product.title, "status": product.status,
@@ -202,11 +216,14 @@ def list_detail(db: Session, school_list: SchoolList) -> dict:
     for option, product in rows:
         by_item.setdefault(option.item_id, []).append(option_read(option, product, item_of.get(option.item_id)))
     searches = latest_searches(db, ids)
+    same = same_index(db, school_list.owner_id)
     out_items = []
     for i in items:
         options = by_item.get(i.id, [])
+        twins = [t for t in same.get(item_key(i), []) if t["item_id"] != i.id]
         out_items.append({"id": i.id, "section": i.section, "name": i.name, "requested": i.requested, "color": i.color,
-                          "position": i.position, "options": options, "search": search_view(searches.get(i.id), i, options)})
+                          "position": i.position, "options": options, "search": search_view(searches.get(i.id), i, options),
+                          "linked": i.linked is not False, "max_options": max_slots(i.section), "same": twins})
     captured = [o["captured_at"] for i in out_items for o in i["options"] if o["captured_at"]]
     return {"id": school_list.id, "school": school_list.school, "grade": school_list.grade, "year": school_list.year,
             "notes": school_list.notes, "refresh_hours": school_list.refresh_hours, "items": out_items,
@@ -336,12 +353,94 @@ def shared_products(db: Session, owner_id: int) -> list[dict]:
             out[product.id] = entry
         entry["uses"].append({"list_id": school_list.id, "school": school_list.school, "grade": school_list.grade,
                               "year": school_list.year, "item_id": item.id, "item_name": item.name,
-                              "slot": option.slot, "label": option.label or DEFAULT_LABELS[option.slot]})
+                              "slot": option.slot, "label": slot_label(item.section, option.slot, option.label)})
         if option.last_error and option.last_error not in entry["errors"]:
             entry["errors"].append(option.last_error)
     # Primeiro o que precisa de atenção: indisponível, com erro, nunca lido e a leitura mais antiga.
     return sorted(out.values(), key=lambda p: (not p["unavailable"], not p["errors"], p["captured_at"] is not None,
                                                p["captured_at"] or "", p["title"] or ""))
+
+
+# ---------------------------------------------------------------- itens iguais em várias listas
+
+def item_key(item) -> str:
+    """Itens iguais: mesmo nome e mesma cor (sem acento nem maiúsculas). Quantidade e seção podem mudar."""
+    return f"{matching.plain(item.name)}|{matching.plain(item.color)}"
+
+
+def same_index(db: Session, owner_id: int) -> dict[str, list[dict]]:
+    """Todos os itens do dono agrupados por item_key, com a lista de cada um e quantas opções têm."""
+    counts = dict(db.execute(select(SchoolListOption.item_id, func.count()).join(SchoolListItem, SchoolListItem.id == SchoolListOption.item_id)
+                             .join(SchoolList, SchoolList.id == SchoolListItem.list_id).where(SchoolList.owner_id == owner_id)
+                             .group_by(SchoolListOption.item_id)).all())
+    out: dict[str, list[dict]] = {}
+    for item, school_list in db.execute(select(SchoolListItem, SchoolList).join(SchoolList, SchoolList.id == SchoolListItem.list_id)
+                                        .where(SchoolList.owner_id == owner_id).order_by(SchoolList.year.desc(), SchoolList.grade)):
+        out.setdefault(item_key(item), []).append({
+            "item_id": item.id, "list_id": school_list.id, "school": school_list.school, "grade": school_list.grade,
+            "year": school_list.year, "section": item.section, "linked": item.linked is not False, "options": counts.get(item.id, 0)})
+    return out
+
+
+def linked_twins(db: Session, item: SchoolListItem) -> list[SchoolListItem]:
+    """Os iguais que editam junto com este item (os dois com "Editar junto" ligado)."""
+    if item.linked is False:
+        return []
+    owner = db.scalar(select(SchoolList.owner_id).where(SchoolList.id == item.list_id))
+    key = item_key(item)
+    rows = db.scalars(select(SchoolListItem).join(SchoolList, SchoolList.id == SchoolListItem.list_id)
+                      .where(SchoolList.owner_id == owner, SchoolListItem.id != item.id, SchoolListItem.linked.is_not(False)))
+    return [t for t in rows if item_key(t) == key]
+
+
+def _option_at(db: Session, item_id: int, slot: int) -> SchoolListOption | None:
+    return db.scalar(select(SchoolListOption).where(SchoolListOption.item_id == item_id, SchoolListOption.slot == slot))
+
+
+def spread_option(db: Session, item: SchoolListItem, slot: int) -> int:
+    """Copia a opção deste item (produto, nome e conferência) para os iguais. A quantidade é de cada lista:
+    a digitada à mão continua; a automática segue o pedido de cada escola."""
+    source = _option_at(db, item.id, slot)
+    if source is None:
+        return 0
+    product = db.get(Product, source.product_id)
+    done = 0
+    for twin in linked_twins(db, item):
+        if slot >= max_slots(twin.section):
+            continue
+        current = _option_at(db, twin.id, slot)
+        manual = current.buy_qty if current is not None and current.qty_auto is False else None
+        label = source.label if source.label not in DEFAULT_LABELS and not source.label.startswith("Opção ") else ""
+        set_option(db, twin, slot, product, label, manual, source.watch)
+        done += 1
+    return done
+
+
+def spread_removal(db: Session, item: SchoolListItem, slot: int, product_id: int) -> int:
+    """Tira a opção dos iguais só onde ela é o mesmo produto (uma escolha diferente lá fica)."""
+    done = 0
+    for twin in linked_twins(db, item):
+        current = _option_at(db, twin.id, slot)
+        if current is not None and current.product_id == product_id:
+            db.delete(current); done += 1
+    db.flush()
+    return done
+
+
+def copy_from_twin(db: Session, item: SchoolListItem) -> int:
+    """Item novo ou vazio: traz as opções do igual com mais opções."""
+    best, best_rows = None, []
+    for twin in linked_twins(db, item) or []:
+        rows = list(db.scalars(select(SchoolListOption).where(SchoolListOption.item_id == twin.id).order_by(SchoolListOption.slot)))
+        if len(rows) > len(best_rows):
+            best, best_rows = twin, rows
+    done = 0
+    for row in best_rows:
+        if row.slot < max_slots(item.section):
+            label = row.label if row.label not in DEFAULT_LABELS and not row.label.startswith("Opção ") else ""
+            set_option(db, item, row.slot, db.get(Product, row.product_id), label, None, row.watch)
+            done += 1
+    return done
 
 
 # ---------------------------------------------------------------- busca de equivalentes
@@ -358,7 +457,7 @@ def set_option(db: Session, item: SchoolListItem, slot: int, product: Product, l
     if buy_qty is None:
         buy_qty = db.scalar(select(SchoolListOption.buy_qty).where(SchoolListOption.item_id == item.id,
                                                                    SchoolListOption.slot != slot).limit(1)) or 1
-    option.product_id, option.label = product.id, (label or "").strip() or DEFAULT_LABELS[slot]
+    option.product_id, option.label = product.id, slot_label(item.section, slot, label)
     option.buy_qty, option.watch, option.last_error, option.refresh_claimed_at = buy_qty, watch, "", None
     db.flush()
     return option
@@ -526,6 +625,7 @@ def use_suggestion(db: Session, item: SchoolListItem, listing_id: int, slot: int
     product = product_for(db, listing)
     product.availability = ""
     set_option(db, item, slot, product)
+    spread_option(db, item, slot)
     db.commit()
     return product
 
@@ -554,7 +654,9 @@ def page_data(detail: dict) -> dict:
                    for o in item["options"] if o["price"] is not None and not o.get("unavailable")]
         # Item sem opção com preço também aparece (fora do total), para a lista não ficar incompleta.
         items.append({"section": item["section"], "name": item["name"], "requested": item["requested"],
-                      "color": item["color"], "options": options, "default": max(0, min(1, len(options) - 1))})
+                      "color": item["color"], "options": options,
+                      # Coletivo abre na Equilibrada; individual, na Opção 1 (os pais passam as outras no carrossel).
+                      "default": 0 if item["section"] == "individual" else max(0, min(1, len(options) - 1))})
     return {"school": detail["school"], "grade": detail["grade"], "year": detail["year"], "items": items}
 
 
@@ -716,11 +818,17 @@ h1{display:inline;font-size:25px;line-height:1.3;margin:0;letter-spacing:-.015em
 .name{font-size:16px;font-weight:800;margin:0;line-height:1.3}
 .meta{margin:3px 0 0;font-size:13px;color:var(--muted)}
 .prod{margin:4px 0 0;font-size:13px;color:#3C4260;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.opts{grid-area:opts;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:2px 14px}
-.opts::-webkit-scrollbar{display:none}
-.opt{flex:0 0 auto;min-width:108px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:8px 12px;border-radius:12px;border:1px solid var(--line2);background:#fff;cursor:pointer}
-.opt span{font-size:12px;color:var(--muted)}.opt b{font-size:15px}
-.opt[aria-pressed=true]{border-color:var(--navy);background:var(--sun2);box-shadow:inset 0 0 0 1px var(--navy)}.opt[aria-pressed=true] span{color:var(--navy);font-weight:700}
+.opts{grid-area:opts;min-width:0;margin:0 -14px}
+.ohint{margin:0 14px 6px;font-size:12.5px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}.ohint b{color:var(--ink);font-weight:700}
+.orow{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 14px;padding:2px 14px 6px;scrollbar-width:thin}
+.oc{flex:0 0 142px;scroll-snap-align:start;position:relative;display:flex;flex-direction:column;gap:3px;padding:8px;border-radius:14px;border:1px solid var(--line2);background:#fff;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.oc .oi{width:100%;height:86px;border-radius:10px;object-fit:contain;background:#fff}
+.oc .oi.ph{display:flex;align-items:center;justify-content:center}
+.oc .ol{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.02em}
+.oc .ot{font-size:12px;line-height:1.3;color:#3C4260;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:31px}
+.oc b{font-size:15.5px}
+.oc[aria-pressed=true]{border-color:var(--navy);background:var(--sun2);box-shadow:inset 0 0 0 1px var(--navy)}.oc[aria-pressed=true] .ol{color:var(--navy)}
+.oc[aria-pressed=true]::after{content:"✓";position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--navy);color:#fff;font-size:13px;font-weight:800;display:flex;align-items:center;justify-content:center}
 .foot{grid-area:foot;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .qty{display:flex;align-items:center;border:1px solid var(--line2);border-radius:12px;background:#fff}
 .qty button{width:44px;height:44px;border:0;background:none;font-size:20px;cursor:pointer;color:var(--navy);font-weight:700}
@@ -781,12 +889,12 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
   .tabs{position:static;display:flex;padding:20px 0 12px}.tab{min-width:230px;flex-direction:column;align-items:flex-start;gap:1px}.tab em{display:inline}.tab small{font-size:12px}
   .layout{grid-template-columns:minmax(0,1fr) 320px;align-items:start}aside{position:sticky;top:16px}
   .card{grid-template-columns:96px minmax(0,1fr) 250px;grid-template-areas:"img info foot" "img opts acts";padding:16px 18px;gap:12px 20px}
-  .img{width:96px;height:96px}.opts{margin:0;padding:0;flex-wrap:wrap;overflow:visible}.opt{min-width:0;padding:7px 11px}
+  .img{width:96px;height:96px}.opts{margin:0}.ohint{margin:0 0 6px}.orow{padding:2px 0 8px;scroll-padding:0}
   .card.off{grid-template-areas:"img info undo"}.undo{border:0;padding:0;flex-direction:column;align-items:flex-end}
   .card.nop{grid-template-areas:"img info info"}
 }
 @media print{
-  body{padding:0;background:#fff}header,.tabs,.buy,.tog,.link,.qty button,.btn2,.mbar,.gate,.mpbar button{display:none}
+  body{padding:0;background:#fff}header,.tabs,.buy,.tog,.link,.qty button,.btn2,.mbar,.gate,.mpbar button,.opts{display:none}
   .hero,.card{box-shadow:none}.layout{grid-template-columns:1fr}.card{break-inside:avoid}aside{position:static}
   .sum{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}.sum .label,.small{color:var(--muted)}.split .all{color:var(--ink)}
 }
@@ -923,8 +1031,12 @@ function card(it, i) {
   if (!s.inc) return `<article class="card off">${img}${info}<div class="undo"><span>Você já tem este item.</span><button class="link" data-i="${i}" data-act="have">Desfazer</button></div></article>`;
   const price = unit(o);
   const pct = o.original_price && o.original_price > price ? Math.round((1 - price / o.original_price) * 100) : 0;
-  const opts = it.options.length > 1 ? `<div class="opts" role="group" aria-label="Opções">${it.options.map((x, j) =>
-    `<button class="opt" aria-pressed="${j === s.opt}" data-i="${i}" data-opt="${j}"><span>${esc(x.label || 'Opção ' + (j + 1))}${x.coupon ? ' 🎟️' : ''}</span><b>${brl(unit(x))}</b></button>`).join('')}</div>` : '';
+  // Carrossel: cada opção é um cartão com foto, nome, preço e o anúncio; deslizar para o lado mostra as outras.
+  const n = it.options.length;
+  const opts = n > 1 ? `<div class="opts"><p class="ohint"><span><b>${n} opções</b> · toque para escolher</span>${n > 2 ? '<span aria-hidden="true">deslize ›</span>' : ''}</p>
+    <div class="orow" role="group" aria-label="Opções de ${esc(it.name)}">${it.options.map((x, j) =>
+    `<button class="oc" aria-pressed="${j === s.opt}" data-i="${i}" data-opt="${j}">${x.image ? `<img class="oi" src="${esc(x.image)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : `<span class="oi ph">${PH}</span>`}
+      <span class="ol">${esc(x.label || 'Opção ' + (j + 1))}${x.coupon ? ' 🎟️' : ''}</span><b>${brl(unit(x) * (x.qty || 1))}</b><span class="ot">${esc(x.title)}</span></button>`).join('')}</div></div>` : '';
   const each = s.qty > 1 ? brl(price) + ' cada' : '';
   return `<article class="card${s.cart ? ' done' : ''}">${img}${info}${opts}
     <div class="foot"><div class="qty"><button data-i="${i}" data-act="minus" aria-label="Diminuir quantidade">−</button><span>${s.qty}</span><button data-i="${i}" data-act="plus" aria-label="Aumentar quantidade">+</button></div>
@@ -940,8 +1052,17 @@ function render() {
   document.getElementById('tabs').innerHTML = sections.length < 2 ? '' : sections.map(s =>
     `<button class="tab" role="tab" aria-selected="${s === tab}" data-tab="${s}"><span>${esc(nameOf(s))}</span><small><em>${esc((LABEL[s] || ['', ''])[1])} · </em>${brl(sums[s].total)}</small></button>`).join('');
   const cards = D.items.map((it, i) => it.section === tab ? card(it, i) : '').join('');
+  // O carrossel fica onde a pessoa deixou (redesenhar não volta para a primeira opção).
+  const scrolled = {};
+  document.querySelectorAll('.orow').forEach(r => { const b = r.querySelector('[data-i]'); if (b) scrolled[b.dataset.i] = r.scrollLeft; });
   document.getElementById('list').innerHTML = cards
     || '<div class="empty"><b>A lista ainda está sendo preparada.</b><span class="label">Os preços estão sendo conferidos. Volte daqui a pouco.</span></div>';
+  document.querySelectorAll('.orow').forEach(r => {
+    const b = r.querySelector('[data-i]'); if (!b) return;
+    if (scrolled[b.dataset.i] !== undefined) { r.scrollLeft = scrolled[b.dataset.i]; return; }
+    const on = r.querySelector('[aria-pressed=true]');
+    if (on && on.offsetLeft + on.offsetWidth > r.clientWidth) r.scrollLeft = on.offsetLeft - 14;
+  });
   const t = sums[tab] || {total: 0, n: 0, c: 0, priced: 0, all: 0};
   const label = ['Seu orçamento', nameOf(tab)].filter(Boolean).join(' · ');
   const width = (t.n ? Math.round(t.c / t.n * 100) : 0) + '%';

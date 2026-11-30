@@ -51,6 +51,9 @@ class SchoolListOption(Base):
     label: Mapped[str] = mapped_column(String(40), default="")
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     buy_qty: Mapped[int] = mapped_column(Integer, default=1)
+    # Quantidade calculada pelo pedido da escola e pela embalagem do anúncio (school_lists.quantity).
+    # Falso quando você digitou a quantidade: aí vale buy_qty.
+    qty_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     # Reconferir o preço deste produto (o mesmo produto de catálogo) automaticamente.
     watch: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     # Reserva da conferência automática (evita duas abas lendo o mesmo produto) e último erro.

@@ -176,7 +176,11 @@ def compare(reference: dict, title: str) -> tuple[str, list[str], int]:
     if "cores" in found and "cores" not in reference["spec"]:
         return f'é de {_fmt(sorted(found["cores"])[0])} cores', [], 0
     if "pack" in found and "pack" not in reference["spec"]:
-        return f'vem em kit de {_fmt(sorted(found["pack"])[0])}', [], 0
+        # Kit só serve quando a escola pede várias unidades e o kit não sobra mais do que o pedido.
+        want, size = reference.get("need"), max(found["pack"])
+        if not (want is not None and want.kind == "units" and want.amount > 1 and size <= want.amount * 2):
+            return f'vem em kit de {_fmt(size)}', [], 0
+        good.append(f"kit c/ {_fmt(size)}")
     for group in EXCLUSIVE:
         mine, theirs = _variant(reference["text"], group), _variant(t, group)
         if mine is not None and theirs is not None and mine != theirs:
@@ -202,8 +206,12 @@ def _fmt(value) -> str:
     return f"{value:g}".replace(".", ",")
 
 
-def make_reference(item_name: str, item_color: str, reference_title: str) -> dict:
-    """O que o anúncio precisa ter: medidas do item e do produto de referência, cor e palavras do item."""
+def make_reference(item_name: str, item_color: str, reference_title: str, requested: str = "") -> dict:
+    """O que o anúncio precisa ter: medidas do item e do produto de referência, cor e palavras do item.
+
+    `requested` ("4", "2 caixas", "500 folhas") vira `need`: a comparação de preço passa a ser pelo custo de
+    cumprir o pedido (preço x quantas vezes comprar), não pelo preço do anúncio."""
+    from app.school_lists.quantity import need
     text = f"{item_name} {reference_title}"
     color_text = item_color if item_color.strip() and not set(words(item_color)) & ANY_COLOR else ""
     want, _ = colors(color_text or item_name)
@@ -219,7 +227,7 @@ def make_reference(item_name: str, item_color: str, reference_title: str) -> dic
         merged.pop("pack", None)
     core = core_words(item_name) or core_words(reference_title)[:2]
     return {"core": core, "title_core": core_words(reference_title), "spec": merged, "colors": want,
-            "text": text, "tokens": {stem(w) for w in words(text)}}
+            "text": text, "tokens": {stem(w) for w in words(text)}, "need": need(item_name, requested)}
 
 
 def quality(c: dict, spec_points: int) -> int:
@@ -259,6 +267,24 @@ def _signals(c: dict, good: list[str], same_catalog: bool) -> list[str]:
     return out
 
 
+def unit_price(c: dict) -> float | None:
+    """Preço que todos pagam (o do cartão quando o destaque depende de Pix ou Mercado Pago)."""
+    price, regular = c.get("price"), c.get("regular_price")
+    if price is None:
+        return None
+    return regular if regular and regular > price else price
+
+
+def buying(reference: dict, c: dict) -> dict:
+    """Quantas vezes comprar o anúncio para cumprir o pedido da escola e quanto custa no total."""
+    from app.school_lists.quantity import plan
+    p = plan(reference.get("need"), c.get("title", ""))
+    qty = p.qty if p else 1
+    price = unit_price(c)
+    return {"buy_qty": qty, "qty_note": p.note if p else "",
+            "cost": round(price * qty, 2) if price is not None else float("inf")}
+
+
 def pick(reference: dict, candidates: list[dict], existing: list[dict], empty_slots: list[int],
          reference_catalog: str = "", suspicious=None) -> dict:
     """Escolhe as sugestões.
@@ -291,20 +317,21 @@ def pick(reference: dict, candidates: list[dict], existing: list[dict], empty_sl
         if reason:
             reasons[reason] += 1
             continue
-        entry = {**c, "score": score, "signals": _signals(c, good, same_catalog)}
+        entry = {**c, "score": score, "signals": _signals(c, good, same_catalog), **buying(reference, c)}
         key = c.get("catalog_product_id")
         if key:                                   # mesmo produto de catálogo: fica a oferta mais barata
             prev = seen_catalog.get(key)
             if prev is not None:
-                if entry["price"] < prev["price"]:
+                if entry["cost"] < prev["cost"]:
                     accepted[accepted.index(prev)] = entry
                     seen_catalog[key] = entry
                 continue
             seen_catalog[key] = entry
         accepted.append(entry)
 
-    prices = [e["price"] for e in existing if e.get("price") is not None]
-    mid = median([a["price"] for a in accepted]) if accepted else 0
+    # Tudo pelo custo de cumprir o pedido: kit com 12 a R$ 10 ganha de 4 unidades a R$ 3.
+    prices = [e.get("cost", e.get("price")) for e in existing if e.get("cost", e.get("price")) is not None]
+    mid = median([a["cost"] for a in accepted]) if accepted else 0
     used: set = set()
     slots: dict[str, list] = {}
 
@@ -316,21 +343,21 @@ def pick(reference: dict, candidates: list[dict], existing: list[dict], empty_sl
         return out
 
     if 0 in empty_slots:
-        cheap = sorted(accepted, key=lambda a: (a["price"], -a["score"]))
+        cheap = sorted(accepted, key=lambda a: (a["cost"], -a["score"]))
         if prices:
-            cheap = [a for a in cheap if a["price"] <= min(prices)] or cheap
+            cheap = [a for a in cheap if a["cost"] <= min(prices)] or cheap
         slots["0"] = take(cheap)
     if 2 in empty_slots:
         strong = [a for a in accepted if a.get("official_store") or (a.get("rating") or 0) >= 4.6 or (a.get("sold") or 0) >= 1000]
-        strong = [a for a in strong if a["price"] >= mid] or strong
-        slots["2"] = take(sorted(strong, key=lambda a: (-a["score"], -a["price"])))
+        strong = [a for a in strong if a["cost"] >= mid] or strong
+        slots["2"] = take(sorted(strong, key=lambda a: (-a["score"], -a["cost"])))
     if 1 in empty_slots:
         base = mid or 1
-        slots["1"] = take(sorted(accepted, key=lambda a: -(a["score"] - 25 * a["price"] / base)))
+        slots["1"] = take(sorted(accepted, key=lambda a: -(a["score"] - 25 * a["cost"] / base)))
     cheaper = []
     if prices and 0 not in empty_slots:
         limit = min(prices) * (1 - CHEAPER_MIN_GAIN)
-        cheaper = sorted((a for a in accepted if a["price"] <= limit), key=lambda a: (a["price"], -a["score"]))[:PER_SLOT]
+        cheaper = sorted((a for a in accepted if a["cost"] <= limit), key=lambda a: (a["cost"], -a["score"]))[:PER_SLOT]
     return {"slots": slots, "cheaper": cheaper, "accepted": len(accepted), "rejected": sum(reasons.values()),
             "reasons": dict(reasons.most_common(6))}
 

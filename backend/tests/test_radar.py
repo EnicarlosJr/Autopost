@@ -62,3 +62,27 @@ def test_radar_runs_niches_without_campaign_and_lists_offers(env):
     assert added["added"] == 1
     assert client.post("/api/radar/run").json()["created"] == 1                 # rodar de novo na hora
     assert client.put("/api/radar/settings", json={"sources": []}).status_code == 422
+
+
+def test_group_niches_search_all_at_once_and_filter_offers(env):
+    client, _ = env
+    niche, _camp = _setup(client)
+    other = client.post("/api/niches", json={"name": "Cozinha", "include_keywords": ["panela"]}).json()
+    week = {"start_hour": 8, "end_hour": 22, "max_per_day": 12, "gap_minutes": 40, "repost_days": 7}
+    assert client.post("/api/radar/run", json={"group": "Achados da Casa"}).status_code == 422     # grupo sem nichos
+    saved = client.put("/api/group-schedules/Achados da Casa", json={**week, "niche_ids": [niche["id"], other["id"]]}).json()
+    assert saved["niche_ids"] == [niche["id"], other["id"]]
+    # Tela antiga (sem o campo) não apaga os nichos do grupo.
+    assert client.put("/api/group-schedules/Achados da Casa", json={**week, "max_per_day": 5}).json()["niche_ids"] == [niche["id"], other["id"]]
+    listed = {g["group_name"]: g for g in client.get("/api/group-schedules").json()}
+    assert listed["Achados da Casa"]["niche_ids"] == [niche["id"], other["id"]]
+    options = {g["name"]: g for g in client.get("/api/campaigns/options").json()["groups"]}
+    assert options["Achados da Casa"]["niche_ids"] == [niche["id"], other["id"]]
+    client.put("/api/radar/settings", json={"sources": ["search"], "trust": "off"})
+    assert client.post("/api/radar/run", json={"group": "Achados da Casa"}).json()["created"] == 2   # um clique, os dois nichos
+    due = client.get("/api/campaign-searches/due").json()
+    client.post(f"/api/campaign-searches/{due['id']}/results", json={"items": [_item(1, "MLB1672")]})
+    assert len(client.get("/api/radar/offers", params={"group": "Achados da Casa"}).json()) == 1
+    client.put("/api/group-schedules/Tech", json={**week, "niche_ids": [other["id"]]})
+    found = client.get("/api/radar/offers", params={"group": "Tech"}).json()
+    assert all("Cozinha" in o["niches"] for o in found)

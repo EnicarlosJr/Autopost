@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
-import {useSearchParams} from 'react-router-dom';
+import {Navigate, useSearchParams} from 'react-router-dom';
 import {Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, Stack, Tab, Tabs,
   TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery} from '@mui/material';
 import {api, apiError} from '../services/api';
@@ -10,6 +10,7 @@ import {BulkBar, MultiPick, SelectAll, eachItem, useConfirm, useSelection} from 
 import {Empty, Feedback, Loading} from '../components/Feedback';
 import {PageHeader} from '../components/Ui';
 import StyleSettings from '../components/StyleSettings';
+import SettingsPage from './SettingsPage';
 import {AddIcon, CopyIcon, DeleteIcon, EditIcon, RefreshIcon, TagIcon} from '../components/Icons';
 import {display, tokens} from '../theme';
 
@@ -18,7 +19,6 @@ type Gender = 'any' | 'male' | 'female';
 const GENDERS: [Gender, string][] = [['any', 'Todos'], ['male', 'Masculino'], ['female', 'Feminino']];
 type Draft = {id?: number; name: string; description: string; favorite: boolean; categories: CategoryPick[]; tags: string[]; include_keywords: string[]; exclude_keywords: string[]; gender: Gender};
 const EMPTY: Draft = {name: '', description: '', favorite: false, categories: [], tags: [], include_keywords: [], exclude_keywords: [], gender: 'any'};
-const date = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit', year: 'numeric'});
 
 function NicheDialog({draft, onClose, onSaved}: {draft: Draft | null; onClose: () => void; onSaved: (text: string) => void}) {
   const [value, setValue] = useState<Draft | null>(draft), [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -78,7 +78,7 @@ function NicheDialog({draft, onClose, onSaved}: {draft: Draft | null; onClose: (
   </Dialog>;
 }
 
-function NicheCard({n, selected, onToggle, onEdit, onAction}: {n: Niche; selected: boolean; onToggle: () => void; onEdit: () => void;
+function NicheCard({n, selected, groups = [], onToggle, onEdit, onAction}: {n: Niche; selected: boolean; groups?: string[]; onToggle: () => void; onEdit: () => void;
   onAction: (action: 'favorite' | 'duplicate' | 'delete') => void}) {
   return <Card sx={{p: 2.25, display: 'flex', flexDirection: 'column', gap: 1.25, borderColor: selected ? 'primary.main' : undefined}}>
     <Stack direction="row" alignItems="flex-start" gap={1}>
@@ -102,7 +102,7 @@ function NicheCard({n, selected, onToggle, onEdit, onAction}: {n: Niche; selecte
     </Stack>}
     <Box flex={1}/>
     <Stack direction="row" alignItems="center" gap={.5} sx={{borderTop: `1px solid ${tokens.line}`, pt: 1}}>
-      <Typography variant="caption" flex={1}>Atualizado em {date(n.updated_at)}</Typography>
+      <Typography variant="caption" flex={1}>{groups.length ? `Grupos: ${groups.join(', ')}` : 'Em nenhum grupo'}</Typography>
       <Tooltip title="Editar"><IconButton size="small" aria-label="Editar" onClick={onEdit}><EditIcon fontSize="small"/></IconButton></Tooltip>
       <Tooltip title="Duplicar"><IconButton size="small" aria-label="Duplicar" onClick={() => onAction('duplicate')}><CopyIcon fontSize="small"/></IconButton></Tooltip>
       <Tooltip title="Excluir"><IconButton size="small" aria-label="Excluir" onClick={() => onAction('delete')}><DeleteIcon fontSize="small"/></IconButton></Tooltip>
@@ -110,9 +110,11 @@ function NicheCard({n, selected, onToggle, onEdit, onAction}: {n: Niche; selecte
   </Card>;
 }
 
-export default function ProfilePage() {
+/** Meu perfil (mensagem e foto, automação, categorias) ou, com mode="niches", só a lista de nichos (aba da tela Grupos e nichos). */
+export default function ProfilePage({mode = 'profile', groupsOf = {}}: {mode?: 'profile' | 'niches'; groupsOf?: Record<number, string[]>}) {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'categories' ? 'categories' : params.get('tab') === 'style' ? 'style' : 'niches';
+  const asked = params.get('tab');
+  const tab = mode === 'niches' ? 'niches' : asked === 'categories' ? 'categories' : asked === 'automation' ? 'automation' : 'style';
   const [niches, setNiches] = useState<Niche[]>([]), [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<CatalogStatus | null>(null), [favorites, setFavorites] = useState<MlCategory[]>([]);
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [syncing, setSyncing] = useState('');
@@ -160,22 +162,27 @@ export default function ProfilePage() {
     tags: n.tags, include_keywords: n.include_keywords, exclude_keywords: n.exclude_keywords, gender: n.gender ?? 'any'});
   const catalogEmpty = status !== null && status.total === 0;
 
+  if (mode === 'profile' && asked === 'niches') return <Navigate to="/groups?tab=niches" replace/>;
   return <>
-    <PageHeader title="Meu perfil" description="Nichos, categorias favoritas e o padrão da mensagem e da foto que você reaproveita nas buscas e campanhas."
-      actions={tab === 'niches' ? <Button variant="contained" startIcon={<AddIcon/>} disabled={catalogEmpty} onClick={() => setDraft({...EMPTY})}>Novo nicho</Button> : undefined}/>
-    <Tabs value={tab} onChange={(_, v) => setParams(v === 'niches' ? {} : {tab: v})} sx={{mb: 2.5, borderBottom: 1, borderColor: 'divider'}}>
-      <Tab value="niches" label={`Nichos${niches.length ? ` (${niches.length})` : ''}`}/>
-      <Tab value="categories" label="Categorias do Mercado Livre"/>
-      <Tab value="style" label="Mensagem e foto"/>
-    </Tabs>
+    {mode === 'profile' ? <>
+      <PageHeader title="Meu perfil" description="O padrão da mensagem e da foto, a automação dos produtos e as categorias do Mercado Livre."/>
+      <Tabs value={tab} onChange={(_, v) => setParams(v === 'style' ? {} : {tab: v})} sx={{mb: 2.5, borderBottom: 1, borderColor: 'divider'}}>
+        <Tab value="style" label="Mensagem e foto"/>
+        <Tab value="automation" label="Automação"/>
+        <Tab value="categories" label="Categorias do Mercado Livre"/>
+      </Tabs>
+    </> : <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} mb={2} flexWrap="wrap">
+      <Typography color="text.secondary" maxWidth={640}>Cada nicho junta palavras, categorias e público. Ligue os nichos aos grupos na aba Grupos.</Typography>
+      <Button variant="contained" startIcon={<AddIcon/>} disabled={catalogEmpty} onClick={() => setDraft({...EMPTY})}>Novo nicho</Button>
+    </Stack>}
     <Feedback error={error} notice={notice} onRetry={load} onClose={() => { setError(''); setNotice(''); }}/>
     <Loading show={loading}/>
-    {catalogEmpty && <Alert severity="info" sx={{mb: 2}} action={<Button color="inherit" disabled={Boolean(syncing)} onClick={sync}>Atualizar agora</Button>}>
+    {catalogEmpty && tab !== 'style' && tab !== 'automation' && <Alert severity="info" sx={{mb: 2}} action={<Button color="inherit" disabled={Boolean(syncing)} onClick={sync}>Atualizar agora</Button>}>
       O catálogo de categorias oficiais ainda não foi carregado. Ele é necessário para criar nichos.</Alert>}
 
     {tab === 'niches' && !loading && niches.length > 0 && <SelectAll total={niches.length} selected={sel.count} onAll={() => sel.setAll(niches.map(n => n.id))} onNone={sel.clear}/>}
     {tab === 'niches' && !loading && (niches.length ? <Box sx={{display: 'grid', gap: 2, gridTemplateColumns: {xs: '1fr', sm: '1fr 1fr', lg: '1fr 1fr 1fr'}}}>
-      {niches.map(n => <NicheCard key={n.id} n={n} selected={sel.has(n.id)} onToggle={() => sel.toggle(n.id)} onEdit={() => edit(n)} onAction={k => action(n, k)}/>)}</Box>
+      {niches.map(n => <NicheCard key={n.id} n={n} selected={sel.has(n.id)} groups={groupsOf[n.id]} onToggle={() => sel.toggle(n.id)} onEdit={() => edit(n)} onAction={k => action(n, k)}/>)}</Box>
       : !catalogEmpty && <Empty text="Nenhum nicho ainda. Crie um nicho com as categorias e palavras-chave que você mais usa, como Informática ou Casa e Decoração."/>)}
 
     {tab === 'categories' && <Box sx={{display: 'grid', gap: 3, gridTemplateColumns: {xs: '1fr', md: '1.4fr 1fr'}, alignItems: 'start'}}>
@@ -202,6 +209,7 @@ export default function ProfilePage() {
       </Card>
     </Box>}
     {tab === 'style' && <StyleSettings/>}
+    {tab === 'automation' && <SettingsPage embedded/>}
     <NicheDialog draft={draft} onClose={() => setDraft(null)} onSaved={t => { setDraft(null); setNotice(t); load(); }}/>
     {tab === 'niches' && <BulkBar count={sel.count} noun="nicho(s) selecionado(s)" onClear={sel.clear}>
       <Button size="small" variant="outlined" startIcon={<DeleteIcon/>} onClick={bulkDelete}>Excluir</Button>

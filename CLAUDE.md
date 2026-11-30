@@ -66,7 +66,8 @@ backend/migrations/versions/   0001 → 0019 (0011 catálogo, 0012–0013 busca 
                                0025 radar: campaign_searches.owner_id/radar_date (campaign_id opcional) e radar_settings,
                                0026 products.coupon: cupom do anúncio lido por reader.js, variável {cupom},
                                0027 automation_rules.school_refresh_times: horários das rodadas de conferência das listas,
-                               0028 school_list_options.qty_auto: quantidade a comprar calculada pelo pedido da escola)
+                               0028 school_list_options.qty_auto: quantidade a comprar calculada pelo pedido da escola,
+                               0029 group_schedules.niche_ids: nichos de cada grupo)
 backend/tests/                 pytest (README diz 74 testes); fixture HTML do ML
 extension/
   background.js   service worker: recebe pedidos do painel, roda a fila automática e as buscas
@@ -84,8 +85,11 @@ extension/
                   Texto colado como Ctrl+V; foto colada como arquivo com legenda; dryRun = "Ensaiar"
   config.js       MIN_INTERVAL_SECONDS = 20 (trava entre quaisquer mensagens), sendIntervalSeconds = 60
 frontend/src/
-  pages/          Dashboard, Products, Queue, Settings, Searches, Listings, Campaigns, CampaignEditor
-                  (assistente de 7 etapas), Groups, Profile (categorias e nichos), Login; rotas em NewApp.tsx
+  pages/          Dashboard, Radar (Ofertas do dia, por grupo), Products, Queue (Falhas é aba), Searches + Listings
+                  ("Buscas automáticas", abas `SearchTabs`), Campaigns, CampaignEditor (5 etapas: Grupos, Buscar
+                  produtos, Produtos escolhidos, Envio, Revisão), Groups ("Grupos e nichos": abas Grupos e Nichos,
+                  esta reaproveita ProfilePage mode="niches"), Profile (Mensagem e foto, Automação = SettingsPage
+                  embedded, Categorias do ML), Login; rotas em NewApp.tsx (/settings vira /profile?tab=automation)
   components/     CampaignSearchPanel, CategoryTree, WhatsAppPreview, Ui,
                   Bulk (useSelection, SelectAll, SelectMatching, BulkBar, useConfirm, fetchAllIds, inBatches, eachItem),
                   Fields (GroupPicker, ProductPicker, SendModeFields: forma de envio + marca d'água + prévia da foto)
@@ -102,6 +106,7 @@ tests_e2e/        Playwright com páginas simuladas do ML e do WhatsApp (7 teste
 - **Nota da oferta (0–100, `ranking.offer_score`):** desconto até 40 (metade se o preço ficou parado ≥ 3 dias, variação < 5%), nota ponderada pelas vendas até 20 (referência 4,3 com peso 30), vendas até 15, menor preço em 30 dias 10, loja oficial 7, Full 5, frete grátis 3.
 - **Parecidos (`ranking.same_product`):** mesmo produto de catálogo (`listings.catalog_product_id`, lido de `/p/MLB…`) ou títulos semelhantes (Jaccard ≥ 0,55, ou 80% do menor contido) na mesma categoria e com preço até 1,8x. Nunca junta medidas diferentes ("480gb" x "1tb"), modelos sem número em comum nem públicos diferentes. Representante do grupo: maior nota + bônus de até 8 para o mais barato.
 - **Área de ofertas (`filters.source = "offers"`):** `searches.service.OFFER_KINDS` mapeia as seções (`all`, `lightning` = `promotion_type=lightning`, `deal_of_the_day`, `unbeatable` = `container_id=MLB1298579-1`, `outlet` = `container_id=MLB916440-2`; conferido no site em 26/11/2026) e `offer_urls(kinds, categorias, páginas, início)` monta seção x categoria (`category=MLB…`, aceita subcategoria) x páginas, no máximo `OFFERS_MAX_URLS` = 12. Filtros da busca: `offer_kinds`, `offers_pages`, `offers_rotate` (o servidor grava `offers_start` com `next_offers_start`: muda a cada busca de ofertas do dono nas últimas 24 h), `offers_by_category`, `offers_match_keywords` (falso na busca por nicho com categorias) e `skip_used_days` (`recently_used`: produto na fila ou enviado no período vira "já anunciado"; vale para qualquer fonte). Busca automática aceita as linhas `ofertas do dia`, `ofertas relâmpago`, `preços imbatíveis`, `outlet` ou um link do ML (`pages_for`; outro site nunca é aberto). `search_reader.js` lê os cartões também de JSON comum (`__PRELOADED_STATE__`) e do formato antigo `promotion-item`.
+- **Nichos por grupo:** `group_schedules.niche_ids` (PUT sem o campo mantém os atuais; `searches.service.group_niche_ids`). `POST /api/radar/run {group}` roda só os nichos do grupo (422 sem nichos), `GET /api/radar/offers?group=` filtra pelos nichos dele; `/campaigns/options` devolve `niche_ids` de cada grupo e o assistente marca/desmarca os nichos ao marcar o grupo (`CampaignEditor.setGroups`).
 - **Grupos:** `POST /group-schedules/{nome}/rename` leva publicações (inclusive enviadas), buscas, conjuntos e campanhas em aberto para o nome novo; `DELETE` com publicações ativas responde 409 e só remove com `cancel_pending=true` (cancela). A lista de grupos não usa mais o histórico de enviadas, só cadastro, buscas e publicações ativas.
 - **Preço condicionado ao pagamento:** `price` é o preço em destaque e `price_note` a condição ("no Pix", "com saldo no Mercado Pago"); `regular_price` é o de "outros meios"/cartão. `search_reader.js` (`paymentNote`, `regularFrom`) e `reader.js` leem os dois. Cupons de afiliado: a Central (`/afiliados/hub`) gera códigos com prefixo do afiliado; ainda não integrado (falta o HTML da seção de cupons).
 - **Radar diário (`app/radar/`):** `radar_settings` por dono (ligado, hora, nichos, fontes, confiabilidade, `last_run_date`). `ensure_today` roda dentro de `GET /campaign-searches/due`: no horário, cria uma busca por nicho e fonte (`campaigns.router.niche_searches`, a mesma da busca por nichos) com `campaign_id` vazio, `owner_id` e `radar_date`; a fila (`search_service.next_due`) é por `owner_id`. `GET /api/radar/offers` junta os resultados nos filtros do dia, agrupa parecidos e aplica o **termômetro** (`radar/thermometer.measure`, puro: menor/média/maior em 30 dias do `price_history`, veredito lowest | below_avg | normal | fake_discount | short_history, `fake_from` para "De" 15% acima do maior visto, quedas desde ontem e na semana, novidade; `rank` = nota + veredito + queda + novidade). Tela `RadarPage.tsx` (/radar, "Ofertas do dia").
@@ -171,7 +176,7 @@ Cuidados: o roteiro se baseia em resumos de terceiros dos Termos do ML, então o
 ## Convenções
 
 - Textos de interface, erros e comentários em PT-BR, frases curtas e diretas.
-- Toda mudança de schema vem com migração Alembic numerada (próxima: `0029_…`), idempotente (checa colunas com `inspect`, como as atuais).
+- Toda mudança de schema vem com migração Alembic numerada (próxima: `0030_…`), idempotente (checa colunas com `inspect`, como as atuais).
 - Listas da API aceitam `limit`/`offset` e devolvem `X-Total-Count`.
 - Seletores do WhatsApp só em `whatsapp.js > sendInWhatsApp`; leitura de página só em `reader.js`/`search_reader.js`.
 - Ao mudar regra de negócio: atualizar o teste correspondente e o README.

@@ -6,7 +6,7 @@ import {extensionStatus, runSearches} from '../services/sender';
 import type {Search} from '../types/search';
 import {timeAgo} from '../labels';
 import {Empty, Feedback, Loading} from '../components/Feedback';
-import {Meta, PageHeader} from '../components/Ui';
+import {Meta, PageHeader, SearchTabs} from '../components/Ui';
 import {BulkBar, SelectAll, eachItem, useConfirm, useSelection} from '../components/Bulk';
 import {GroupPicker} from '../components/Fields';
 import {DeleteIcon} from '../components/Icons';
@@ -120,8 +120,9 @@ export default function SearchesPage() {
   };
 
   return <Box>
-    <PageHeader title="Buscas" description={<>A extensão procura ofertas no Mercado Livre pelo seu Chrome e guarda o que encontrar em <Link to="/listings">Achados</Link>.</>}
+    <PageHeader title="Buscas automáticas" description="Buscas por palavras que a extensão repete sozinha. O que ela encontra vai para Achados, para você aprovar."
       actions={<Button variant="contained" onClick={() => setDraft({...EMPTY})}>Nova busca</Button>}/>
+    <SearchTabs current="searches"/>
     {extension === false && <Alert severity="warning" sx={{my: 2}}>A extensão do Autopost não respondeu. As buscas só rodam com o Chrome aberto,
       a extensão instalada e este painel logado nele.</Alert>}
     <Feedback error={error} notice={notice} onRetry={load} onClose={() => { setError(''); setNotice(''); }}/>

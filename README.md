@@ -9,7 +9,7 @@ Cadastre um produto, gere a oferta no seu modelo de mensagem e envie aos grupos 
 
 | Peça | O que faz | Onde roda |
 | --- | --- | --- |
-| Painel (React) | Produtos, Fila e Configurações | `http://localhost:5173` (container `frontend`, nginx) |
+| Painel (React) | Ofertas do dia, Campanhas, Fila, Produtos, Listas escolares, Grupos e nichos, Meu perfil | `http://localhost:5173` (container `frontend`, nginx) |
 | API (FastAPI) | Regras, login, imagens, fila | `http://localhost:8000` (`/docs` tem a documentação) |
 | Worker e Beat (Celery) | Extração de lojas que permitem, agendamento, recuperação de travas, limpeza | containers `worker` e `scheduler` |
 | PostgreSQL e Redis | Banco e fila de tarefas | containers `db` e `redis` |
@@ -57,9 +57,10 @@ Automatizar o WhatsApp Web não é um uso previsto pelo WhatsApp e pode levar a 
 
 ## Ofertas do dia (radar diário)
 
-Menu **Encontrar > Ofertas do dia**. Em vez de buscar nicho por nicho na véspera, o **radar** roda sozinho:
+Menu **Encontrar > Ofertas do dia**. Em vez de buscar nicho por nicho, você busca **por grupo**:
 
-1. **Ajustar radar:** ligue "Rodar todo dia sozinho", escolha a hora (ex.: 05:00), as fontes (busca pelas palavras do nicho e/ou área de ofertas do ML nas categorias do nicho), a confiabilidade e os nichos (nenhum marcado = todos). **Rodar agora** põe as buscas na fila na hora.
+1. **Para qual grupo?** No topo, escolha o grupo (ex.: "Achados da Casa · 4 nichos") e clique em **Buscar ofertas de …**: todos os nichos ligados ao grupo (em **Grupos e nichos**) entram de uma vez na fila da extensão, e a lista mostra só as ofertas desses nichos. "Todos" busca todos os nichos da busca automática. O botão **Buscar ofertas** no cartão de cada grupo, em Grupos e nichos, faz o mesmo e abre esta tela já no grupo. Com um grupo escolhido, **Criar campanha com estas ofertas** já cria o rascunho com o grupo e os nichos dele.
+   **Busca automática diária** (link "Ajustar" logo abaixo): ligue "Rodar todo dia sozinho", escolha a hora (ex.: 05:00), as fontes (busca pelas palavras do nicho e/ou área de ofertas do ML nas categorias do nicho), a confiabilidade e os nichos (nenhum marcado = todos).
 2. **No horário,** com o Chrome do Autopost aberto (o computador robô), a extensão roda as buscas de todos os nichos, uma de cada vez, no mesmo ritmo das buscas da campanha. A tela se atualiza sozinha enquanto o radar roda.
 3. **De manhã,** a tela mostra uma oferta por produto (os parecidos ficam juntos), das que mais valem a pena para as que menos, com o **termômetro de preço**:
    - **Menor preço em 30 dias**, **Abaixo da média** (5% ou mais), **Preço normal** ou **Desconto de vitrine** (o "De" do anúncio é bem maior que qualquer preço visto em 30 dias: o desconto não é real). Com o "De" inflado, mesmo um preço bom ganha o aviso e perde posições.
@@ -85,11 +86,11 @@ Um termo também pode ser **`ofertas do dia`** (botão "+ Ofertas do dia do ML")
 
 O histórico de preço de cada anúncio fica guardado. Use o fuso de `APP_TIMEZONE` (padrão `America/Sao_Paulo`) para os horários da agenda.
 
-## Meu perfil: categorias oficiais e nichos
+## Grupos e nichos, Meu perfil: categorias oficiais
 
 - **Categorias do Mercado Livre:** catálogo oficial (cerca de 12 mil categorias), com nomes e IDs exatamente como a API informa. Clique em **Atualizar categorias do Mercado Livre**: o servidor tenta baixar direto e, se o Mercado Livre bloquear, a extensão baixa pelo seu Chrome (cerca de 30 MB). O servidor também tenta atualizar sozinho toda segunda de manhã. Categorias que somem da API ficam inativas, nada é apagado.
 - **Árvore:** expandir e recolher, pesquisa instantânea por nome ou ID, caminho completo, indicação de categoria final e estrela de favorita.
-- **Nichos:** conjuntos reutilizáveis com categorias oficiais (com ou sem subcategorias), tags pessoais e palavras-chave incluídas e excluídas. Criar, editar, duplicar, excluir e favoritar. Cada nicho e cada favorita pertencem ao usuário logado; outro usuário não os vê.
+- **Nichos** (aba **Nichos** em **Grupos e nichos**): conjuntos reutilizáveis com categorias oficiais (com ou sem subcategorias), tags pessoais e palavras-chave incluídas e excluídas. Criar, editar, duplicar, excluir e favoritar. Cada cartão mostra os grupos que usam o nicho. O catálogo de categorias fica em **Meu perfil > Categorias do Mercado Livre**. Cada nicho e cada favorita pertencem ao usuário logado; outro usuário não os vê.
 - **Separação:** categoria oficial (ID do Mercado Livre), tag pessoal e nicho são coisas diferentes. Uma tag nunca é tratada como categoria.
 
 ## Área de ofertas do Mercado Livre como fonte
@@ -107,11 +108,10 @@ Na busca automática (tela Buscas), as linhas `ofertas relâmpago`, `ofertas do 
 
 ## Campanhas
 
-Em **Campanhas > Nova campanha**, um assistente em sete etapas monta a divulgação. Nada é enviado antes da confirmação na revisão.
+Em **Campanhas > Nova campanha**, um assistente em cinco etapas monta a divulgação. Nada é enviado antes da confirmação na revisão.
 
-1. **Informações:** nome da campanha. Ao avançar, ela é salva como rascunho para receber buscas e produtos.
-2. **Nichos e categorias:** marque os nichos salvos em **Meu perfil** (as categorias são copiadas para a campanha; as palavras-chave ficam no nicho e são usadas na busca por nicho; editar aqui não altera o nicho), ajuste as categorias oficiais do Mercado Livre na árvore e as palavras-chave e palavras excluídas.
-3. **Busca de produtos:** "Buscar produtos" cria uma busca da campanha que a extensão executa no seu Chrome. Cada resultado é classificado na categoria oficial e filtrado pelas categorias, palavras excluídas, preço, desconto, nota e frete grátis. O histórico mostra cada busca (na fila, buscando, concluída, sem resultados, falhou) com "Ver resultados", "Repetir" e "Usar parâmetros". Nos resultados, selecione e clique em "Adicionar à campanha"; "Mostrar fora dos filtros" exibe o motivo de cada recusa. Em **Público** (Todos, Masculino ou Feminino), cada palavra é buscada com "masculino" ou "feminino" e anúncios do outro público ficam de fora (unissex continua valendo); o modo estrito aceita só anúncios que dizem o público no título. O nicho também guarda o público e o aplica na busca. Em **Confiabilidade**, "Básica" (padrão) exige pelo menos 50 vendidos, nota 4 ou mais e descarta títulos com termos como "banhado", "réplica" ou "1ª linha"; "Alta" exige 500 vendidos, nota 4,5 e só aceita loja oficial ou Full. Os resultados mostram os selos "Loja oficial" e "Full".
+1. **Grupos:** nome da campanha e os grupos (ou um conjunto de grupos com um clique; com dois ou mais grupos marcados dá para salvar a seleção como conjunto). Cada grupo mostra os nichos dele, e **marcar o grupo já marca os nichos dele** na campanha (as categorias do nicho são copiadas; as palavras ficam no nicho; editar aqui não altera o nicho). Desmarcar o grupo tira os nichos que só ele usava. Ao avançar, a campanha é salva como rascunho.
+2. **Buscar produtos:** "Buscar nos N nicho(s) marcado(s)" faz uma busca por nicho, todas de uma vez; os filtros (onde buscar, confiabilidade, preço) valem para todas. **Busca manual** (botão abaixo dos filtros) abre a busca por palavras ou categorias à mão: "Buscar produtos" cria uma busca da campanha que a extensão executa no seu Chrome. Cada resultado é classificado na categoria oficial e filtrado pelas categorias, palavras excluídas, preço, desconto, nota e frete grátis. O histórico mostra cada busca (na fila, buscando, concluída, sem resultados, falhou) com "Ver resultados", "Repetir" e "Usar parâmetros". Nos resultados, selecione e clique em "Adicionar à campanha"; "Mostrar fora dos filtros" exibe o motivo de cada recusa. Em **Público** (Todos, Masculino ou Feminino), cada palavra é buscada com "masculino" ou "feminino" e anúncios do outro público ficam de fora (unissex continua valendo); o modo estrito aceita só anúncios que dizem o público no título. O nicho também guarda o público e o aplica na busca. Em **Confiabilidade**, "Básica" (padrão) exige pelo menos 50 vendidos, nota 4 ou mais e descarta títulos com termos como "banhado", "réplica" ou "1ª linha"; "Alta" exige 500 vendidos, nota 4,5 e só aceita loja oficial ou Full. Os resultados mostram os selos "Loja oficial" e "Full".
 
    **Parecidos agrupados.** O mesmo produto vendido por lojas diferentes, em outra cor ou com título quase igual vira um grupo: aparece só o melhor (maior nota, com preferência pelo mais barato), com "+N parecidos" para abrir o grupo e o selo "Menor preço entre os parecidos". O agrupamento usa o produto de catálogo do Mercado Livre quando a página informa e, além disso, as palavras do título, a categoria e o preço. Medidas diferentes ("480 GB" x "1 TB"), modelos diferentes e públicos diferentes (masculino x feminino) nunca se juntam. Anúncios parecidos com algo que já está na campanha recebem o aviso "Parecido com um já na campanha". O interruptor "Agrupar parecidos" mostra a lista completa.
 
@@ -121,13 +121,13 @@ Em **Campanhas > Nova campanha**, um assistente em sete etapas monta a divulgaç
    **Buscar pelos nichos.** Na etapa 3 aparecem todos os nichos do perfil; marque os que quiser (ou "Marcar todos") e clique em "Buscar nos N nichos marcados": é criada uma busca para cada nicho, cada uma com as palavras, categorias, exclusões e o público do próprio nicho (um nicho masculino busca "masculino"; um de ferramentas, não). Os filtros de preço, desconto e confiabilidade da tela valem para todas. Nicho com mais de 10 palavras vira mais de uma busca. A busca manual também pode ser preenchida com um nicho só. Cada nicho leva cerca de 1,5 min; o histórico se atualiza sozinho e mostra quantas faltam. Excluir buscas concluídas pede confirmação e avisa quantos resultados serão apagados.
    **Montar a campanha com os melhores.** Com buscas concluídas, informe quantos por busca e clique em "Adicionar até N": a campanha recebe os melhores de cada busca (mesma regra de "Escolher os melhores"), sem repetir produto entre as buscas.
 
-4. **Seleção dos produtos:** lista os produtos da campanha, com remoção em massa. Também dá para trazer produtos da tela **Produtos** ("Adicionar a uma campanha").
-5. **Grupos de destino:** aplique um conjunto de grupos com um clique (ou salve a seleção como conjunto), defina o limite por grupo e a estratégia:
+3. **Produtos escolhidos:** lista os produtos da campanha, com remoção em massa. Também dá para trazer produtos da tela **Produtos** ("Adicionar a uma campanha").
+4. **Envio:** distribuição entre os grupos e total de anúncios (o limite por grupo fica na etapa Grupos), forma de envio e ritmo. Distribuição:
    - *Equilibrada:* cada produto vai para um grupo, alternando;
    - *Sequencial:* cada produto vai para todos os grupos;
    - *Por categoria:* usa as categorias oficiais do Mercado Livre (e as antigas, se houver) do cadastro de cada grupo;
    - *Personalizada:* você escolhe, para cada grupo, quais categorias oficiais da campanha ele recebe.
-6. **Regras de automação:**
+   Ritmo e regras:
    - anúncios por execução e intervalo entre as mensagens da mesma execução (mínimo 20 s);
    - intervalo entre execuções (fixo ou variável);
    - data de início e de término, janela diária e dias da semana;
@@ -135,7 +135,7 @@ Em **Campanhas > Nova campanha**, um assistente em sete etapas monta a divulgaç
    - reutilizar o mesmo produto no mesmo grupo só depois de N dias (vazio usa o prazo do cadastro do grupo).
 
    Configurações impossíveis são recusadas, e a prévia avisa quando nem todos os anúncios cabem até a data de término.
-7. **Revisão:** nichos, categorias oficiais, produtos na campanha e usados, anúncios por grupo, início e término previstos. Se a campanha programar num dia mais anúncios para um grupo do que o limite diário do cadastro dele (em **Grupos**), aparece um aviso com o botão "Respeitar o limite do grupo", que preenche "Limite por grupo por dia".
+5. **Revisão:** nichos, categorias oficiais, produtos na campanha e usados, anúncios por grupo, início e término previstos. Se a campanha programar num dia mais anúncios para um grupo do que o limite diário do cadastro dele (em **Grupos e nichos**), aparece um aviso com o botão "Respeitar o limite do grupo", que preenche "Limite por grupo por dia".
    Na etapa 5, um grupo desligado em **Grupos** aparece com o botão "Ativar e usar". Na etapa 6, "Espalhar" calcula o intervalo para distribuir os anúncios na janela do dia (com variação de cerca de 20%).
    Na etapa 4, **Escolher dos meus produtos** abre os produtos prontos ali mesmo (busca, categoria, tag, ordem e "Marcar os N de maior desconto") e adiciona à campanha sem trocar de tela. Na tela **Produtos**, "Ordenar: Maior desconto" e "Selecionar os N de maior desconto" (só prontos, com os filtros atuais) ajudam a escolher; "Adicionar a uma campanha" deixa criar uma campanha nova ou juntar a um rascunho ou campanha pausada.
 
@@ -183,7 +183,7 @@ Cada campanha escolhe, em **Regras de automação > Forma de envio**:
 - **Texto com prévia do link:** envia só o texto; o WhatsApp monta o cartão com foto e título do link.
 - **Foto + texto:** envia a foto do produto com a mensagem como legenda. A foto vem na maior qualidade que o Mercado Livre oferece, tem as bordas brancas cortadas e é padronizada em 1080 x 1080, então todas ficam do mesmo tamanho. Ela leva o selo **#publi** no canto superior esquerdo, o selo de desconto ("-30% OFF") no canto superior direito quando o produto tem preço anterior, e a faixa no rodapé com o nome do grupo e o Instagram (marca d'água).
 
-**Padrão do perfil e personalização.** Em **Meu perfil > Mensagem e foto** ficam o modelo da mensagem, a identificação de publicidade, a marca d'água, o selo de desconto e a forma de envio das ofertas avulsas. Cada campanha usa esse padrão, a menos que você desligue **Usar o padrão do perfil** em **Regras de automação > Mensagem e foto** e defina a mensagem e a marca d'água só daquela campanha (elas começam com o que está no perfil).
+**Padrão do perfil e personalização.** Em **Meu perfil > Mensagem e foto** ficam o modelo da mensagem, a identificação de publicidade, a marca d'água, o selo de desconto e a forma de envio das ofertas avulsas. Cada campanha usa esse padrão, a menos que você desligue **Usar o padrão do perfil** em **Envio > Mensagem e foto** e defina a mensagem e a marca d'água só daquela campanha (elas começam com o que está no perfil).
 
 **#publi.** O programa de afiliados pede que o afiliado se identifique. A identificação (padrão "#publi"; pode ser, por exemplo, "#publi | link de afiliado", mas precisa ter #publi) vai na primeira linha de toda mensagem e no selo da foto. Ela não fica guardada no texto da publicação: é acrescentada no envio, então editar a mensagem à mão não a remove, e campanha nenhuma consegue tirá-la. A prévia da Fila mostra o texto exatamente como sai.
 
@@ -201,7 +201,7 @@ Para o Chrome tratar a janela como visível mesmo coberta, abra o Chrome por um 
 
 Cada grupo pode ser **renomeado** (abra o grupo, troque o nome e clique em "Renomear": publicações, inclusive o histórico, buscas automáticas, conjuntos e campanhas em aberto passam a usar o nome novo) e **removido** (lixeira no cartão ou "Remover grupo"; se ainda houver publicações para sair, o aviso diz quantas e elas são canceladas; o grupo sai dos conjuntos e das campanhas em aberto e não volta à lista pelo histórico).
 
-Em **Grupos**, cadastre os grupos pelo nome exato do WhatsApp, defina as categorias oficiais do Mercado Livre que cada um recebe (usadas na distribuição por categoria), o horário, o limite por dia e o prazo para repostar. Grupos inativos não aparecem nas campanhas.
+Em **Grupos e nichos**, cadastre os grupos pelo nome exato do WhatsApp e **ligue a cada grupo os nichos que ele recebe** (ex.: "Achados da Casa" com Cozinha, Banho, Decoração e Organização). O cartão do grupo mostra os nichos e o botão **Buscar ofertas**, que roda todos os nichos dele de uma vez e abre as Ofertas do dia do grupo; na campanha, marcar o grupo já marca os nichos. Abrindo o grupo: nichos, horário, limite por dia e prazo para repostar; em "Nome e categorias", renomear e as categorias oficiais usadas na distribuição "Por categoria". Grupos inativos não aparecem nas campanhas.
 
 **Conjuntos de grupos:** selecione grupos na lista e use "Salvar como conjunto" (ex.: "Floripa"). Na campanha, um clique no conjunto adiciona todos os grupos dele. Cada perfil tem os próprios conjuntos.
 
@@ -217,9 +217,9 @@ Todas as listas têm caixa de seleção, "Selecionar todos" e uma barra de açõ
 | Buscas | Ativar, pausar, excluir |
 | Campanhas | Pausar, retomar, cancelar e excluir (cada uma só onde a campanha permite) |
 | Grupos | Salvar como conjunto, ativar, desativar, remover do cadastro |
-| Meu perfil | Excluir nichos |
+| Grupos e nichos (aba Nichos) | Excluir nichos |
 | Busca da campanha | Excluir buscas do histórico (os produtos já adicionados ficam) |
-| Configurações | Limpar o histórico do worker |
+| Meu perfil > Automação | Limpar o histórico do processamento |
 
 Toda exclusão pede confirmação dizendo o que acontece.
 

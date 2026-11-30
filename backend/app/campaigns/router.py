@@ -11,6 +11,7 @@ from app.models.campaign import Campaign, CampaignProduct, CampaignSearch, Campa
 from app.models.catalog import MlCategory, Niche, NicheCategory
 from app.models.search import Listing
 from app.models.user import User
+from app.searches.service import group_niche_ids
 from app.campaigns import search_service
 from app.models.product import Product
 from app.models.publication import Publication
@@ -171,7 +172,8 @@ def options(db: Session = Depends(get_db), user: User = Depends(require_user)):
         "uncategorized": uncategorized,
         "groups": [{"name": n, "active": groups[n].active if n in groups else True,
                     "categories": jload(groups[n].categories) if n in groups else [],
-                    "ml_categories": jload(groups[n].ml_categories) if n in groups else []}
+                    "ml_categories": jload(groups[n].ml_categories) if n in groups else [],
+                    "niche_ids": group_niche_ids(groups[n]) if n in groups else []}
                    for n in sorted(names, key=str.casefold)],
     }
 

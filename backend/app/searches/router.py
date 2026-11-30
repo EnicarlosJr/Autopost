@@ -121,6 +121,7 @@ class ScheduleWrite(BaseModel):
     max_per_day: int = Field(default=12, ge=1, le=200)
     gap_minutes: int = Field(default=40, ge=5, le=1440)
     repost_days: int = Field(default=7, ge=0, le=365)
+    niche_ids: list[int] | None = Field(default=None, max_length=100)    # vazio no envio = mantém os atuais
 
 class ScheduleRead(ScheduleWrite):
     group_name: str
@@ -293,9 +294,9 @@ def list_schedules(db: Session = Depends(get_db)):
     groups |= set(db.scalars(select(GroupSchedule.group_name)))
     def read(g: str) -> ScheduleRead:
         s = service.group_schedule(db, g)
-        values = {k: getattr(s, k) for k in ScheduleWrite.model_fields if k not in ("categories", "active", "ml_categories")}
+        values = {k: getattr(s, k) for k in ScheduleWrite.model_fields if k not in ("categories", "active", "ml_categories", "niche_ids")}
         return ScheduleRead(group_name=g, categories=json.loads(s.categories or "[]"), ml_categories=json.loads(getattr(s, "ml_categories", None) or "[]"),
-                            active=True if s.active is None else s.active, **values)
+                            niche_ids=service.group_niche_ids(s), active=True if s.active is None else s.active, **values)
     return [read(g) for g in sorted(groups, key=str.casefold)]
 
 @schedules_router.put("/{group_name}", response_model=ScheduleRead)
@@ -314,9 +315,13 @@ def save_schedule(group_name: str, data: ScheduleWrite, db: Session = Depends(ge
             value = json.dumps(clean_list(value), ensure_ascii=False)
         elif key == "ml_categories":
             value = json.dumps(value, ensure_ascii=False)
+        elif key == "niche_ids":
+            if value is None:
+                continue                # tela antiga sem o campo: não apaga os nichos do grupo
+            value = json.dumps(list(dict.fromkeys(value)))
         setattr(schedule, key, value)
     db.commit()
-    return ScheduleRead(group_name=group_name, **data.model_dump())
+    return ScheduleRead(group_name=group_name, **{**data.model_dump(), "niche_ids": service.group_niche_ids(schedule)})
 
 def _group_usage(db: Session, name: str) -> dict:
     active = db.scalar(select(func.count(Publication.id)).where(Publication.group_name == name,

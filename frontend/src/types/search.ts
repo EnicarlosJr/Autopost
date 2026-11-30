@@ -16,4 +16,6 @@ export type Listing = {
 
 export type GroupSchedule = {
   group_name: string; categories?: string[]; ml_categories?: import('./campaign').OfficialCategory[]; active?: boolean; start_hour: number; end_hour: number; max_per_day: number; gap_minutes: number; repost_days: number;
+  /** Nichos que abastecem o grupo: "Buscar ofertas" roda todos de uma vez. */
+  niche_ids?: number[];
 };

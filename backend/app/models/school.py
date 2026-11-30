@@ -39,6 +39,8 @@ class SchoolListItem(Base):
     position: Mapped[int] = mapped_column(Integer, default=0)
     # Anúncios sugeridos que você descartou (ids MLB, JSON): não voltam nas próximas buscas.
     dismissed: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    # Editar junto: o mesmo item (mesmo nome e cor) nas outras listas recebe as mesmas opções.
+    linked: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 class SchoolListOption(Base):

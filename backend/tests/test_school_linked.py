@@ -28,7 +28,7 @@ def test_same_item_is_edited_in_every_list(env):
                    json={"url": "https://www.mercadolivre.com.br/cola-branca-90g/p/MLB90", "buy_qty": 2}).json()
     assert r["spread"] == 2
     other = _item(client.get(f"/api/school-lists/{a1['id']}").json(), "Cola Branca 90 G")
-    assert [(o["slot"], o["label"], o["original_url"]) for o in other["options"]] == [(1, "Equilibrada", "https://www.mercadolivre.com.br/cola-branca-90g/p/MLB90")]
+    assert [(o["slot"], o["label"], o["original_url"]) for o in other["options"]] == [(1, "Opção 2", "https://www.mercadolivre.com.br/cola-branca-90g/p/MLB90")]
     assert other["options"][0]["qty_auto"]                              # a quantidade digitada não vai junto
     sixth = _item(client.get(f"/api/school-lists/{a6['id']}").json(), "Cola branca 90 g")
     assert sixth["options"][0]["label"] == "Opção 2"                    # no individual, opções numeradas

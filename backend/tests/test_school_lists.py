@@ -54,7 +54,7 @@ def test_list_items_options_and_isolation(env):
                    json={"url": "https://www.mercadolivre.com.br/cola-branca-lavavel-bic-90g/p/MLB28405051?pdp_filters=x", "buy_qty": 2})
     assert r.status_code == 200
     option = r.json()["items"][0]["options"][0]
-    assert option["label"] == "Econômica" and option["catalog_id"] == "MLB28405051" and option["status"] == "pending"
+    assert option["label"] == "Opção 1" and option["catalog_id"] == "MLB28405051" and option["status"] == "pending"
     assert option["original_url"].endswith("/p/MLB28405051") and not option["has_affiliate_link"]
     # o mesmo link em outra opção reaproveita o produto
     r = client.put(f"/api/school-lists/items/{item['id']}/options/1", json={"url": "https://www.mercadolivre.com.br/cola-branca-lavavel-bic-90g/p/MLB28405051"})
@@ -148,7 +148,7 @@ def test_page_keeps_items_without_price():
     assert data["items"] == [{"section": "individual", "name": "Lápis", "requested": "6", "color": "",
                               "options": [], "default": 0}]
     page = service.render_page(detail)
-    assert "Ainda sem preço conferido" in page and "(sections[0] || '')" in page
+    assert "Ainda sem preço (" in page and "(sections[0] || '')" in page
 
 
 def test_page_shows_the_listing_coupon_without_changing_the_total():

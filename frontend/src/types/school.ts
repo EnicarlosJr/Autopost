@@ -39,7 +39,7 @@ export type SchoolTotals = Record<string, {min: number; max: number; items: numb
 export type SchoolListSummary = {
   id: number; school: string; grade: string; year: number; notes: string; refresh_hours: number; refresh_times?: string;
   totals: SchoolTotals; oldest_capture: string | null; missing_links: number; empty_items: number; item_count?: number;
-  broken_links: number; unavailable: number; suggestions: number;
+  broken_links: number; unavailable: number; suggestions: number; no_price?: number;
   public: boolean; turmas: string[]; contact: string; public_url: string; page_url: string; visitors: number;
 };
 

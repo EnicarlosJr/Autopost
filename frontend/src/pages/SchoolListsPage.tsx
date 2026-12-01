@@ -273,6 +273,8 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
           <Chip size="small" color="error" variant="outlined" label="Link não abre"/></Tooltip>
         : <Chip size="small" variant="outlined" color={option.has_affiliate_link ? 'success' : 'warning'}
           label={option.has_affiliate_link ? (option.affiliate_ok ? 'Link de afiliado conferido' : 'Com link de afiliado') : 'Sem link de afiliado'}/>}
+      {!option.unavailable && option.captured_at && (option.price == null || option.price <= 0) && <Tooltip title="A leitura trouxe preço zerado. A opção fica fora da página dos pais e do total até uma leitura boa: use Ler agora.">
+        <Chip size="small" color="error" label="Sem preço (R$ 0,00)"/></Tooltip>}
       {option.unavailable && <Tooltip title="O Mercado Livre disse que acabou ou pausou. O item continua na lista; esta opção sai da página dos pais até voltar, e o Autopost procura um substituto.">
         <Chip size="small" color="error" label="Indisponível no ML"/></Tooltip>}
     </Stack>
@@ -297,7 +299,7 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
 }
 
 const SLOT_NAME = (item: SchoolItem, slot: number) =>
-  item.options.find(o => o.slot === slot)?.label || (item.section === 'individual' ? `Opção ${slot + 1}` : ['Econômica', 'Equilibrada', 'Premium'][slot] || `Opção ${slot + 1}`);
+  item.options.find(o => o.slot === slot)?.label || `Opção ${slot + 1}`;
 /** Opções que aparecem no item: no coletivo as 3; no individual as preenchidas e mais uma vazia (até o máximo). */
 function slotsOf(item: SchoolItem): number[] {
   if (item.section !== 'individual') return [0, 1, 2];
@@ -641,6 +643,9 @@ export function SchoolListEditor() {
         <Box><Typography fontWeight={700}>Conferência automática</Typography>
           <Typography fontSize={14}>{list.refresh_times ? `Todo dia às ${list.refresh_times}` : `A cada ${list.refresh_hours} h`}, pela extensão · {ago(list.oldest_capture).replace('conferido', 'mais antigo')}</Typography></Box>
       </Stack>
+      {(list.no_price ?? 0) > 0 && <Alert severity="error" sx={{mt: 1.5}}
+        action={<Button color="inherit" size="small" disabled={Boolean(progress)} onClick={refreshAll}>Ler de novo</Button>}>
+        {list.no_price} opção(ões) sem preço (R$ 0,00 ou ainda não lida): ficam fora da página dos pais e do total até uma leitura boa.</Alert>}
       {(list.missing_links > 0 || list.broken_links > 0 || list.empty_items > 0 || list.unavailable > 0) && <Alert severity="warning" sx={{mt: 1.5}}
         action={(list.missing_links > 0 || list.broken_links > 0) ? <Button color="inherit" size="small" disabled={Boolean(progress)} onClick={linkAll}>Gerar links que faltam</Button> : undefined}>
         {list.empty_items > 0 && `${list.empty_items} item(ns) ainda sem produto. `}

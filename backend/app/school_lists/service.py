@@ -21,8 +21,8 @@ from app.school_lists import matching, quantity
 logger = logging.getLogger(__name__)
 
 SECTIONS = ("coletivo", "individual")
-DEFAULT_LABELS = ("Econômica", "Equilibrada", "Premium")
-# Coletivo: até 3 opções (Econômica, Equilibrada, Premium). Individual: os pais escolhem, então até 8, "Opção 1, 2…".
+DEFAULT_LABELS = ("Econômica", "Equilibrada", "Premium")     # nomes antigos: hoje aparecem como "Opção N"
+# Coletivo: até 3 opções. Individual: os pais escolhem, então até 8. Todas se chamam "Opção 1, 2…".
 MAX_SLOTS = {"coletivo": 3, "individual": 8}
 
 
@@ -31,11 +31,9 @@ def max_slots(section: str) -> int:
 
 
 def slot_label(section: str, slot: int, label: str = "") -> str:
-    """Nome da opção: o que você digitou, ou o padrão da seção (no individual, os nomes de faixa viram "Opção N")."""
+    """Nome da opção: o que você digitou, ou "Opção N". Os nomes antigos (Econômica, Equilibrada, Premium) viram "Opção N"."""
     label = (label or "").strip()
-    if section == "individual":
-        return label if label and label not in DEFAULT_LABELS else f"Opção {slot + 1}"
-    return label or (DEFAULT_LABELS[slot] if slot < len(DEFAULT_LABELS) else f"Opção {slot + 1}")
+    return label if label and label not in DEFAULT_LABELS else f"Opção {slot + 1}"
 CLAIM_MINUTES = 10
 SEARCH_LEASE_MINUTES = 10
 ERROR_BACKOFF = timedelta(hours=2)          # conferência que falhou só volta depois de 2 h
@@ -246,6 +244,8 @@ def list_detail(db: Session, school_list: SchoolList) -> dict:
             "missing_links": sum(1 for i in out_items for o in i["options"] if not o["has_affiliate_link"]),
             "broken_links": sum(1 for i in out_items for o in i["options"] if o["has_affiliate_link"] and o["affiliate_ok"] is False),
             "unavailable": sum(1 for i in out_items for o in i["options"] if o["unavailable"]),
+            # Preço R$ 0,00 ou nunca lido: fica fora da página dos pais até uma leitura boa.
+            "no_price": sum(1 for i in out_items for o in i["options"] if not o["unavailable"] and effective_price(o) is None),
             "suggestions": sum(1 for i in out_items if i["search"] and (any(i["search"]["slots"].values()) or i["search"]["cheaper"])),
             "empty_items": sum(1 for i in out_items if not i["options"]),
             "visitors": db.scalar(select(func.count()).select_from(SchoolVisitor).where(SchoolVisitor.list_id == school_list.id)) or 0}
@@ -879,6 +879,15 @@ h1{display:inline;font-size:25px;line-height:1.3;margin:0;letter-spacing:-.015em
 .card.off{grid-template-areas:"img info" "undo undo";background:#FDFBF6;box-shadow:none}.card.off .img,.card.off .info{opacity:.5}
 .undo{grid-area:undo;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);border-top:1px dashed var(--line2);padding-top:4px}
 .card.nop{grid-template-areas:"img info"}
+.pick{font:inherit;font-weight:800;border:0;cursor:pointer;grid-column:1/-1;min-height:46px;border-radius:12px;background:var(--navy);color:#fff;box-shadow:0 3px 10px rgba(198,40,40,.22)}
+.pick.alt{background:#fff;color:var(--navy);border:1px solid var(--navy);box-shadow:none}
+.from{margin:5px 0 0;font-size:13.5px;color:var(--ink)}.from b{font-size:15px}
+.card.picking{grid-template-areas:"img info" "opts opts" "acts acts"}
+.card.picking .img{opacity:.9}
+.more{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px}
+.nopx{background:#fff;border:1px dashed var(--line2);border-radius:18px;padding:12px 16px}
+.nopx summary{cursor:pointer;font-weight:800;font-size:15px}.nopx ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:14px;line-height:1.6}
+.nopx p{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
 .empty{background:#fff;border:1px dashed var(--line2);border-radius:18px;padding:28px 20px;text-align:center;display:flex;flex-direction:column;gap:4px}
 .sum{background:var(--navy);color:#fff;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 28px rgba(198,40,40,.25)}
 .label{font-size:13px;color:var(--muted)}.sum .label{color:var(--on)}
@@ -903,6 +912,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
   .img{width:96px;height:96px}.opts{margin:0}.ohint{margin:0 0 6px}.orow{padding:2px 0 8px;scroll-padding:0}
   .card.off{grid-template-areas:"img info undo"}.undo{border:0;padding:0;flex-direction:column;align-items:flex-end}
   .card.nop{grid-template-areas:"img info info"}
+  .card.picking{grid-template-columns:96px minmax(0,1fr) 250px;grid-template-areas:"img info acts" "opts opts opts"}
 }
 @media print{
   body{padding:0;background:#fff}header,.tabs,.buy,.tog,.link,.qty button,.btn2,.mbar,.gate,.mpbar button,.opts{display:none}
@@ -915,7 +925,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
 <header><div class="wrap top"><span class="school">{{SCHOOL}}</span><span class="publi">{{DISCLOSURE}}</span></div></header>
 <main class="wrap">
 <div class="hero">{{GREETING}}<h1>{{TITLE}}</h1>
-<p class="lead">Marque o que você já tem em casa, escolha uma opção de cada item e compre no Mercado Livre.</p></div>
+<p class="lead">Escolha uma opção de cada item: o total começa em R$ 0,00 e vai somando o que você escolher. Marque o que já tem em casa e compre no Mercado Livre.</p></div>
 <section id="mpGate" aria-live="polite"></section>
 <nav class="tabs" role="tablist" id="tabs"></nav>
 <div class="layout"><section class="list" id="list" aria-live="polite"></section>
@@ -932,7 +942,8 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
 <div class="cart"><span id="mbCart"></span><div class="bar"><i id="mbBar"></i></div></div></div></div>
 <script>
 const D = {{DATA}};
-const KEY = 'orcamento:' + D.school + ':' + D.grade + ':' + D.year;
+// v2: nada vem escolhido; o total soma só o que a pessoa escolheu.
+const KEY = 'orcamento2:' + D.school + ':' + D.grade + ':' + D.year;
 const brl = v => v.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 let S = {};
@@ -1011,8 +1022,8 @@ function mpGate() {
     <p class="note">Você pode trocar a resposta depois. Ela fica salva só neste aparelho. O preço final é sempre o do Mercado Livre na hora da compra.</p></div>`;
 }
 const st = i => {
-  const it = D.items[i], s = S[i] || (S[i] = {inc: true, opt: it.default, qty: (it.options[it.default] || {qty: 1}).qty, cart: false});
-  if (!it.options[s.opt]) s.opt = 0;
+  const it = D.items[i], s = S[i] || (S[i] = {inc: true, opt: null, qty: 1, cart: false, open: false});
+  if (s.opt != null && !it.options[s.opt]) { s.opt = null; s.cart = false; }
   return s;
 };
 const sections = [...new Set(D.items.map(i => i.section))];
@@ -1021,40 +1032,52 @@ const LABEL = {coletivo: ['Coletivo', 'vai para a escola'], individual: ['Indivi
 const nameOf = s => (LABEL[s] || [s || ''])[0];
 const PH = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M6 16l10-10 3 3-10 10H6z"/></svg>';
 function sum(section) {
-  const r = {total: 0, n: 0, c: 0, priced: 0, all: 0};
+  // n: itens escolhidos (entram no total); have: marcados "Já tenho"; priced: itens com preço.
+  const r = {total: 0, n: 0, c: 0, priced: 0, all: 0, have: 0};
   D.items.forEach((it, i) => {
     if (it.section !== section) return;
     r.all++;
     if (!it.options.length) return;
     r.priced++;
     const s = st(i);
-    if (s.inc) { r.total += unit(it.options[s.opt]) * s.qty; r.n++; if (s.cart) r.c++; }
+    if (!s.inc) { r.have++; return; }
+    if (s.opt != null) { r.total += unit(it.options[s.opt]) * s.qty; r.n++; if (s.cart) r.c++; }
   });
   return r;
 }
 function card(it, i) {
   const meta = [it.requested ? 'Pedido: ' + esc(it.requested) : '', it.color ? 'Cor: ' + esc(it.color) : ''].filter(Boolean).join(' · ');
   const head = title => `<div class="info"><h3 class="name">${esc(it.name)}</h3>${meta ? `<p class="meta">${meta}</p>` : ''}${title}</div>`;
-  if (!it.options.length) return `<article class="card nop"><span class="img ph">${PH}</span>${head('<p class="meta">Ainda sem preço conferido; fica fora do total.</p>')}</article>`;
-  const s = st(i), o = it.options[s.opt];
-  const img = o.image ? `<img class="img" src="${esc(o.image)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : `<span class="img ph">${PH}</span>`;
-  const info = head(`<p class="prod">${esc(o.title)}</p>${o.coupon ? `<p class="cup">🎟️ ${esc(o.coupon)} · ative o cupom no anúncio antes de comprar</p>` : ''}`);
-  if (!s.inc) return `<article class="card off">${img}${info}<div class="undo"><span>Você já tem este item.</span><button class="link" data-i="${i}" data-act="have">Desfazer</button></div></article>`;
-  const price = unit(o);
-  const pct = o.original_price && o.original_price > price ? Math.round((1 - price / o.original_price) * 100) : 0;
-  // Carrossel: cada opção é um cartão com foto, nome, preço e o anúncio; deslizar para o lado mostra as outras.
-  const n = it.options.length;
-  const opts = n > 1 ? `<div class="opts"><p class="ohint"><span><b>${n} opções</b> · toque para escolher</span>${n > 2 ? '<span aria-hidden="true">deslize ›</span>' : ''}</p>
+  const s = st(i), n = it.options.length;
+  const pic = x => x && x.image ? `<img class="img" src="${esc(x.image)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : `<span class="img ph">${PH}</span>`;
+  if (!s.inc) return `<article class="card off">${pic(it.options[0])}${head('')}<div class="undo"><span>Você já tem este item.</span><button class="link" data-i="${i}" data-act="have">Desfazer</button></div></article>`;
+  // Carrossel: cada opção é um cartão com foto, nome, preço e o anúncio; tocar escolhe.
+  const carousel = `<div class="opts"><p class="ohint"><span><b>${n} ${n > 1 ? 'opções' : 'opção'}</b> · toque para escolher</span>${n > 2 ? '<span aria-hidden="true">deslize ›</span>' : ''}</p>
     <div class="orow" role="group" aria-label="Opções de ${esc(it.name)}">${it.options.map((x, j) =>
     `<button class="oc" aria-pressed="${j === s.opt}" data-i="${i}" data-opt="${j}">${x.image ? `<img class="oi" src="${esc(x.image)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : `<span class="oi ph">${PH}</span>`}
-      <span class="ol">${esc(x.label || 'Opção ' + (j + 1))}${x.coupon ? ' 🎟️' : ''}</span><b>${brl(unit(x) * (x.qty || 1))}</b><span class="ot">${esc(x.title)}</span></button>`).join('')}</div></div>` : '';
+      <span class="ol">${esc(x.label || 'Opção ' + (j + 1))}${x.coupon ? ' 🎟️' : ''}</span><b>${brl(unit(x) * (x.qty || 1))}</b><span class="ot">${esc(x.title)}</span></button>`).join('')}</div></div>`;
+  if (s.opt == null || s.open) {
+    // Ainda sem escolha (ou trocando): cartão compacto; o carrossel abre ao tocar em "Escolher".
+    const low = Math.min(...it.options.map(x => unit(x) * (x.qty || 1)));
+    const from = `<p class="from">${n > 1 ? `${n} opções · a partir de <b>${brl(low)}</b>` : `<b>${brl(low)}</b>`}</p>`;
+    const open = s.open || n === 1;
+    const acts = s.opt != null
+      ? `<div class="acts"><button class="pick alt" data-i="${i}" data-act="open">Fechar sem trocar</button></div>`
+      : `<div class="acts">${n === 1 ? '' : `<button class="pick${open ? ' alt' : ''}" data-i="${i}" data-act="open">${open ? 'Fechar opções' : 'Escolher opção'}</button>`}
+        <span></span><button class="link" data-i="${i}" data-act="have">Já tenho</button></div>`;
+    return `<article class="card picking">${pic(it.options[s.opt ?? 0])}${head(from)}${open ? carousel : ''}${acts}</article>`;
+  }
+  const o = it.options[s.opt], price = unit(o);
+  const pct = o.original_price && o.original_price > price ? Math.round((1 - price / o.original_price) * 100) : 0;
   const each = s.qty > 1 ? brl(price) + ' cada' : '';
-  return `<article class="card${s.cart ? ' done' : ''}">${img}${info}${opts}
+  const info = head(`<p class="prod"><b>${esc(o.label || 'Opção ' + (s.opt + 1))}:</b> ${esc(o.title)}</p>${o.coupon ? `<p class="cup">🎟️ ${esc(o.coupon)} · ative o cupom no anúncio antes de comprar</p>` : ''}`);
+  return `<article class="card${s.cart ? ' done' : ''}">${pic(o)}${info}
     <div class="foot"><div class="qty"><button data-i="${i}" data-act="minus" aria-label="Diminuir quantidade">−</button><span>${s.qty}</span><button data-i="${i}" data-act="plus" aria-label="Aumentar quantidade">+</button></div>
     <div class="price">${pct >= 5 ? `<span class="was"><span class="pct">-${pct}%</span><s>${brl(o.original_price * s.qty)}</s></span>` : ''}<b>${brl(price * s.qty)}</b>${payLine(o, s.qty)}${each ? `<span class="each">${each}</span>` : ''}${o.qty_note && s.qty === o.qty ? `<span class="each">${esc(o.qty_note)}</span>` : ''}</div></div>
     <div class="acts"><a class="buy" href="${esc(o.url)}" target="_blank" rel="noopener sponsored">Comprar no Mercado Livre</a>
     <button class="tog" data-i="${i}" data-act="cart" aria-pressed="${s.cart}">${s.cart ? '✓ No carrinho' : 'Pus no carrinho'}</button>
-    <button class="link" data-i="${i}" data-act="have">Já tenho</button></div></article>`;
+    <button class="link" data-i="${i}" data-act="have">Já tenho</button>
+    <div class="more">${n > 1 ? `<button class="link" data-i="${i}" data-act="open">Trocar opção</button>` : '<span></span>'}<button class="link" data-i="${i}" data-act="clear">Tirar do total</button></div></div></article>`;
 }
 function render() {
   mpGate();
@@ -1062,11 +1085,15 @@ function render() {
   const sums = Object.fromEntries(sections.map(s => [s, sum(s)]));
   document.getElementById('tabs').innerHTML = sections.length < 2 ? '' : sections.map(s =>
     `<button class="tab" role="tab" aria-selected="${s === tab}" data-tab="${s}"><span>${esc(nameOf(s))}</span><small><em>${esc((LABEL[s] || ['', ''])[1])} · </em>${brl(sums[s].total)}</small></button>`).join('');
-  const cards = D.items.map((it, i) => it.section === tab ? card(it, i) : '').join('');
+  const cards = D.items.map((it, i) => it.section === tab && it.options.length ? card(it, i) : '').join('');
+  // Itens ainda sem preço conferido: num bloco recolhido no fim, para a lista não ficar comprida.
+  const waiting = D.items.filter(it => it.section === tab && !it.options.length);
+  const noPrice = waiting.length ? `<details class="nopx"><summary>Ainda sem preço (${waiting.length})</summary><ul>${waiting.map(it =>
+    `<li>${esc(it.name)}${it.requested ? ' · ' + esc(it.requested) : ''}</li>`).join('')}</ul><p>Estes itens ainda não entram no total. Os preços são conferidos várias vezes ao dia.</p></details>` : '';
   // O carrossel fica onde a pessoa deixou (redesenhar não volta para a primeira opção).
   const scrolled = {};
   document.querySelectorAll('.orow').forEach(r => { const b = r.querySelector('[data-i]'); if (b) scrolled[b.dataset.i] = r.scrollLeft; });
-  document.getElementById('list').innerHTML = cards
+  document.getElementById('list').innerHTML = (cards + noPrice)
     || '<div class="empty"><b>A lista ainda está sendo preparada.</b><span class="label">Os preços estão sendo conferidos. Volte daqui a pouco.</span></div>';
   document.querySelectorAll('.orow').forEach(r => {
     const b = r.querySelector('[data-i]'); if (!b) return;
@@ -1079,12 +1106,13 @@ function render() {
   const width = (t.n ? Math.round(t.c / t.n * 100) : 0) + '%';
   document.getElementById('sumTitle').textContent = label;
   document.getElementById('total').textContent = brl(t.total);
-  document.getElementById('count').textContent = t.n + ' de ' + t.all + ' itens no orçamento';
+  const missing = t.priced - t.n - t.have;
+  document.getElementById('count').textContent = t.n ? `${t.n} escolhido(s)${missing > 0 ? ` · faltam ${missing}` : ' · lista completa'}` : 'Escolha as opções para somar o total';
   document.getElementById('cartLabel').textContent = t.c + ' de ' + t.n;
   document.getElementById('cartBar').style.width = width;
   document.getElementById('mbLabel').textContent = label;
   document.getElementById('mbTotal').textContent = brl(t.total);
-  document.getElementById('mbCart').textContent = t.c + ' de ' + t.n + ' no carrinho';
+  document.getElementById('mbCart').textContent = t.n ? t.c + ' de ' + t.n + ' no carrinho' : 'Escolha as opções';
   document.getElementById('mbBar').style.width = width;
   const all = sections.reduce((a, s) => a + sums[s].total, 0);
   document.getElementById('split').innerHTML = sections.length < 2 ? '' : sections.map(s =>
@@ -1097,7 +1125,9 @@ document.addEventListener('click', e => {
   if (t.dataset.mp !== undefined) { MP = t.dataset.mp; try { localStorage.setItem('orcamento:mercado-pago', MP); } catch (e) {} render(); window.scrollTo({top: 0}); return; }
   if (t.dataset.tab) { tab = t.dataset.tab; render(); window.scrollTo({top: document.getElementById('tabs').offsetTop - 4}); return; }
   const i = Number(t.dataset.i), s = st(i), act = t.dataset.act;
-  if (t.dataset.opt) { s.opt = Number(t.dataset.opt); s.qty = D.items[i].options[s.opt].qty; }
+  if (t.dataset.opt) { s.opt = Number(t.dataset.opt); s.qty = D.items[i].options[s.opt].qty || 1; s.open = false; }
+  if (act === 'open') s.open = !s.open;
+  if (act === 'clear') { s.opt = null; s.cart = false; s.open = false; }
   if (act === 'minus') s.qty = Math.max(1, s.qty - 1);
   if (act === 'plus') s.qty = s.qty + 1;
   if (act === 'cart') s.cart = !s.cart;

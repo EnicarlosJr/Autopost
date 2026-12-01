@@ -37,6 +37,15 @@ async function readProduct(option: {product_id: number; original_url: string; af
 }
 
 const needsLink = (o: SchoolOption) => !o.has_affiliate_link || o.affiliate_ok === false;
+const noPrice = (o: SchoolOption) => !o.unavailable && (o.price == null || o.price <= 0);
+const plainText = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// Palavras que não dizem qual é o produto ("papel" vale para ofício, crepom e higiênico).
+const STOP = new Set(['de', 'da', 'do', 'das', 'dos', 'com', 'para', 'e', 'a', 'o', 'em', 'no', 'na', 'kit', 'cor', 'cores', 'tamanho',
+  'papel', 'folha', 'folhas', 'pacote', 'pacotes', 'caixa', 'caixas', 'unidade', 'unidades', 'un', 'escolar', 'infantil', 'grande', 'pequeno', 'pequena']);
+/** Palavras que definem o item ("cola", "branca", "90g"), para achar produtos parecidos. */
+const keyWords = (t: string) => plainText(t).split(/[^a-z0-9]+/).filter(w => w.length > 1 && !STOP.has(w));
+/** Links colados no campo: um ou vários (um por linha ou separados por espaço). */
+const linksIn = (t: string) => t.split(/\s+/).map(x => x.trim()).filter(x => /^https?:\/\//.test(x));
 
 /** Lê o produto e, se faltar (ou não abrir), gera o link de afiliado. Se o link falhar, grava ao menos o preço. */
 async function readWithLink(option: SchoolOption): Promise<string> {
@@ -202,16 +211,30 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
     try { await job(); } catch (e) { onError(apiError(e, 'Não foi possível concluir.')); } finally { setBusy(''); }
   };
   const reload = async () => onChange((await api.get<SchoolList>(`/school-lists/${list.id}`)).data);
+  /** Um link vai para esta vaga; vários colados de uma vez ocupam esta e as próximas vagas livres, em ordem. */
   const save = () => run('Lendo o produto…', async () => {
-    const r = await api.put<SchoolList & {product_id: number; spread?: number}>(`/school-lists/items/${item.id}/options/${slot}`,
-      {url: url.trim(), label: option?.label || '', ...manualQty(option), watch: option?.watch ?? true});
-    onChange(r.data); setUrl(''); setEditing(false);
-    if (r.data.spread) onNotice(`Também escolhido em ${r.data.spread} lista(s) com o mesmo item.`);
-    const saved = r.data.items.find(i => i.id === item.id)?.options.find(o => o.slot === slot);
-    if (saved) {
-      setBusy('Lendo e gerando o link…');
-      try { const warning = await readWithLink(saved); if (warning) onError(warning); }
-      catch (e) { onError(`Produto salvo, mas a leitura pelo navegador falhou: ${apiError(e, 'erro na extensão')}`); }
+    const links = linksIn(url);
+    const used = new Set(item.options.map(o => o.slot).filter(n => n !== slot));
+    const free = Array.from({length: item.max_options || 3}, (_, n) => n).filter(n => n >= slot && !used.has(n));
+    const plan = links.slice(0, free.length).map((link, n) => [free[n], link] as const);
+    let spread = 0, last: SchoolList | null = null;
+    for (const [n, [target, link]] of plan.entries()) {
+      setBusy(plan.length > 1 ? `Lendo ${n + 1} de ${plan.length}…` : 'Lendo o produto…');
+      const r = await api.put<SchoolList & {product_id: number; spread?: number}>(`/school-lists/items/${item.id}/options/${target}`,
+        {url: link, label: target === slot ? option?.label || '' : '', ...(target === slot ? manualQty(option) : {}), watch: target === slot ? option?.watch ?? true : true});
+      last = r.data; onChange(r.data); spread = Math.max(spread, r.data.spread || 0);
+      const saved = r.data.items.find(i => i.id === item.id)?.options.find(o => o.slot === target);
+      if (saved) {
+        setBusy(plan.length > 1 ? `Link ${n + 1} de ${plan.length}…` : 'Lendo e gerando o link…');
+        try { const warning = await readWithLink(saved); if (warning) onError(warning); }
+        catch (e) { onError(`Produto salvo, mas a leitura pelo navegador falhou: ${apiError(e, 'erro na extensão')}`); }
+      }
+    }
+    setUrl(''); setEditing(false);
+    if (links.length > plan.length) onError(`${links.length - plan.length} link(s) ficaram de fora: este item aceita no máximo ${item.max_options} opções.`);
+    if (plan.length > 1) onNotice(`${plan.length} opções salvas${spread ? ` (e nas ${spread} lista(s) com o mesmo item)` : ''}.`);
+    else if (spread) onNotice(`Também escolhido em ${spread} lista(s) com o mesmo item.`);
+    if (last) {
       await reload();
       // Com o produto lido, a extensão procura o mesmo produto para as outras opções e um mais barato.
       kickSchoolSearch(() => { reload().catch(() => {}); });
@@ -220,16 +243,27 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
   const patch = (body: Partial<SchoolOption>) => run('Salvando…', async () => {
     onChange((await api.patch<SchoolList>(`/school-lists/items/${item.id}/options/${slot}`, body)).data);
   });
-  if (!option || editing) return <Box sx={{border: `1px dashed ${tokens.line}`, borderRadius: 2, p: 1.5, display: 'grid', gap: 1, alignContent: 'start'}}>
-    <Typography fontWeight={600} fontSize={13}>{option ? `Trocar opção ${slot + 1}` : `Opção ${slot + 1} (vazia)`}</Typography>
-    <TextField size="small" label="Link do anúncio no Mercado Livre" value={url} onChange={e => setUrl(e.target.value)}
-      helperText="Prefira a página de catálogo (/p/MLB…): o ML mostra nela a melhor oferta do mesmo produto."/>
-    <Stack direction="row" gap={1} flexWrap="wrap">
-      <Button size="small" variant="contained" disabled={!/^https?:\/\//.test(url.trim()) || Boolean(busy)} onClick={save}>{busy || 'Salvar e ler produto'}</Button>
+  const count = linksIn(url).length;
+  // Item ainda vazio: uma faixa só (campo do link e botões lado a lado). Com opções, um cartão como os outros.
+  const wide = !item.options.length && !editing;
+  if (!option || editing) return <Box sx={{border: wide ? 0 : `1px dashed ${tokens.line}`, borderRadius: 2, p: wide ? 0 : 1.25,
+    display: 'flex', flexDirection: wide ? {xs: 'column', md: 'row'} : 'column', gap: 1, alignItems: wide ? {md: 'center'} : 'stretch', gridColumn: wide ? '1 / -1' : undefined}}>
+    <Tooltip placement="top-start" title="Prefira a página de catálogo (/p/MLB…): o ML mostra nela a melhor oferta do mesmo produto. Pode colar vários links de uma vez.">
+      <TextField size="small" multiline maxRows={4} label={option ? `Trocar ${option.label}` : `Opção ${slot + 1}: cole o link (ou vários)`} value={url}
+        onChange={e => setUrl(e.target.value)} placeholder="https://www.mercadolivre.com.br/…/p/MLB…" sx={{flex: 1}}
+        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && count && !busy) { e.preventDefault(); save(); } }}
+        inputProps={{'data-item-link': item.id}}
+        helperText={count > 1 ? `${count} links: viram as opções ${slot + 1} em diante.` : undefined}/>
+    </Tooltip>
+    <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center" flexShrink={0}>
+      <Button size="small" variant="contained" disabled={!count || Boolean(busy)} onClick={save}>{busy || (count > 1 ? `Salvar ${count} links` : 'Salvar e ler')}</Button>
       <Button size="small" disabled={Boolean(busy)} onClick={() => setPicking(true)}>Usar de outra lista</Button>
+      {wide && !item.search && <Button size="small" disabled={Boolean(busy)} onClick={() => run('Buscando…', async () => {
+        onChange((await api.post<SchoolList>(`/school-lists/items/${item.id}/search`)).data); kickSchoolSearch(() => { reload().catch(() => {}); });
+        onNotice('Busca de equivalentes na fila da extensão.'); })}>Buscar equivalentes</Button>}
       {editing && <Button size="small" onClick={() => setEditing(false)}>Cancelar</Button>}
     </Stack>
-    <SharedProductPicker open={picking} onClose={() => setPicking(false)} onPick={p => run('Salvando…', async () => {
+    <SharedProductPicker item={item} open={picking} onClose={() => setPicking(false)} onPick={p => run('Salvando…', async () => {
       setPicking(false);
       const r = await api.put<SchoolList & {spread?: number}>(`/school-lists/items/${item.id}/options/${slot}`,
         {product_id: p.product_id, label: option?.label || '', ...manualQty(option), watch: option?.watch ?? true});
@@ -300,9 +334,8 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
 
 const SLOT_NAME = (item: SchoolItem, slot: number) =>
   item.options.find(o => o.slot === slot)?.label || `Opção ${slot + 1}`;
-/** Opções que aparecem no item: no coletivo as 3; no individual as preenchidas e mais uma vazia (até o máximo). */
+/** Opções que aparecem no item: as preenchidas e mais uma vaga vazia (até o máximo da seção). */
 function slotsOf(item: SchoolItem): number[] {
-  if (item.section !== 'individual') return [0, 1, 2];
   const used = item.options.map(o => o.slot);
   const next = Array.from({length: item.max_options || 8}, (_, i) => i).find(i => !used.includes(i));
   return [...used, ...(next === undefined ? [] : [next])].sort((a, b) => a - b);
@@ -367,18 +400,17 @@ function Suggestions({list, item, onChange, onError, onNotice}: {list: SchoolLis
   const groups = search ? Object.entries(search.slots).filter(([, rows]) => rows.length).sort(([a], [b]) => Number(a) - Number(b)) : [];
   const reasons = search ? Object.entries(search.reasons).map(([k, v]) => `${k} (${v})`).join(', ') : '';
   const waiting = search && (search.status === 'queued' || search.status === 'running');
-  return <Box mt={1.5} sx={{borderTop: `1px dashed ${tokens.line}`, pt: 1.5}}>
+  const found = groups.reduce((a, [, rows]) => a + rows.length, 0) + (search?.cheaper.length || 0);
+  // Recolhido: uma linha só. Abre sozinho quando há sugestões; o motivo das recusas fica num "ver detalhes".
+  return <Box mt={1.25} sx={{borderTop: `1px dashed ${tokens.line}`, pt: 1}}>
     <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
-      <Box>
-        <Typography fontWeight={700} fontSize={14}>Equivalentes no Mercado Livre</Typography>
-        <Typography fontSize={12.5} color="text.secondary">
-          {!search ? 'Mesmo produto (medida, quantidade e cor) em outras ofertas e marcas, com nota, vendas e loja conferidas.'
-            : SEARCH_STATUS[search.status] || `${search.result_count} anúncios lidos, ${search.accepted} iguais ao item${search.rejected ? `, ${search.rejected} recusados` : ''}.`}
-          {search?.error ? ` ${search.error}` : ''}
-          {search && search.status !== 'queued' && search.status !== 'running' && reasons ? ` Recusados por: ${reasons}.` : ''}
-        </Typography>
-      </Box>
-      <Button size="small" variant="outlined" disabled={busy || Boolean(waiting)} onClick={start}>{waiting ? 'Buscando…' : search ? 'Buscar de novo' : 'Buscar equivalentes'}</Button>
+      <Typography fontSize={13} color="text.secondary" sx={{minWidth: 0}}>
+        <Box component="span" fontWeight={700} color="text.primary">Equivalentes{found ? ` (${found})` : ''}</Box>
+        {search && ` · ${SEARCH_STATUS[search.status] || `${search.result_count} lidos, ${search.accepted} iguais ao item`}`}
+        {search?.error ? ` · ${search.error}` : ''}
+        {search && !waiting && reasons && <Tooltip title={`Recusados por: ${reasons}`}><Box component="span" sx={{textDecoration: 'underline dotted', cursor: 'help', ml: .5}}>por que recusados?</Box></Tooltip>}
+      </Typography>
+      <Button size="small" disabled={busy || Boolean(waiting)} onClick={start}>{waiting ? 'Buscando…' : search ? 'Buscar de novo' : 'Buscar equivalentes'}</Button>
     </Stack>
     {waiting && <LinearProgress sx={{mt: 1}}/>}
     {groups.map(([slot, rows]) => <Box key={slot} mt={1.25}>
@@ -418,16 +450,16 @@ function ItemCard({list, item, onChange, onError, onNotice}: {list: SchoolList; 
       onNotice(`${r.data.copied} opção(ões) trazida(s) do mesmo item em outra lista.`); }
     catch (e) { onError(apiError(e, 'Não foi possível copiar.')); }
   };
-  return <Card sx={{p: 2}}>
-    <Stack direction={{xs: 'column', md: 'row'}} gap={1.5} alignItems={{md: 'center'}} mb={1.5}>
+  return <Card sx={{p: {xs: 1.5, md: 1.75}, scrollMarginTop: 72}} id={`item-${item.id}`}>
+    <Stack direction={{xs: 'column', md: 'row'}} gap={1.5} alignItems={{md: 'center'}} mb={1}>
       <TextField size="small" label="Item" value={name} onChange={e => setName(e.target.value)} onBlur={() => name.trim() && name !== item.name && save({name})} sx={{flex: 2}}/>
       <TextField size="small" label="Como a escola pede" value={requested} placeholder="Ex.: 2 unidades" onChange={e => setRequested(e.target.value)}
         onBlur={() => requested !== item.requested && save({requested})} sx={{flex: 1}}/>
       <TextField size="small" label="Cor" value={color} onChange={e => setColor(e.target.value)} onBlur={() => color !== item.color && save({color})} sx={{flex: 1}}/>
       <IconButton aria-label={`Excluir ${item.name}`} onClick={remove}><DeleteIcon/></IconButton>
     </Stack>
-    {item.same.length > 0 && <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" mb={1.5}
-      sx={{px: 1.25, py: .75, borderRadius: 1.5, bgcolor: item.linked ? '#EEF4FF' : tokens.paper}}>
+    {item.same.length > 0 && <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" mb={1}
+      sx={{px: 1, py: .25, borderRadius: 1.5, bgcolor: item.linked ? '#EEF4FF' : tokens.paper}}>
       <Tooltip title={item.same.map(t => `${t.grade}${t.year !== list.year ? ` ${t.year}` : ''}${t.school && t.school !== list.school ? ` (${t.school})` : ''}`).join(', ')}>
         <Chip size="small" variant="outlined" label={`Igual em ${item.same.length} outra(s) lista(s)`}/></Tooltip>
       <Switch size="small" checked={item.linked} onChange={e => save({linked: e.target.checked})}
@@ -439,7 +471,7 @@ function ItemCard({list, item, onChange, onError, onNotice}: {list: SchoolList; 
     <Box sx={{display: 'grid', gridTemplateColumns: {xs: '1fr', md: 'repeat(3, minmax(0, 1fr))'}, gap: 1.5}}>
       {slotsOf(item).map(slot => <OptionCard key={slot} list={list} item={item} slot={slot} option={bySlot.get(slot)} onChange={onChange} onError={onError} onNotice={onNotice}/>)}
     </Box>
-    <Suggestions list={list} item={item} onChange={onChange} onError={onError} onNotice={onNotice}/>
+    {(item.options.length > 0 || item.search) && <Suggestions list={list} item={item} onChange={onChange} onError={onError} onNotice={onNotice}/>}
     {confirm.dialog}
   </Card>;
 }
@@ -564,6 +596,7 @@ export function SchoolListEditor() {
   const [section, setSection] = useState<SchoolSection>('coletivo'), [paste, setPaste] = useState(''), [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{done: number; total: number} | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'missing' | 'noprice' | 'nolink'>('all');
   const apply = (l: SchoolList) => setList(l);
   const load = useCallback(async () => {
     try { apply((await api.get<SchoolList>(`/school-lists/${id}`)).data); setError(''); }
@@ -579,7 +612,23 @@ export function SchoolListEditor() {
   }, [searching, load]);
   if (!list) return <><Feedback error={error} onRetry={load} onClose={() => setError('')}/><Loading show={!error}/></>;
 
-  const items = list.items.filter(i => i.section === section);
+  const inSection = list.items.filter(i => i.section === section);
+  const FILTERS: [typeof filter, string, (i: SchoolItem) => boolean][] = [
+    ['all', 'Todos', () => true], ['missing', 'Faltam produto', i => !i.options.length],
+    ['noprice', 'Sem preço', i => i.options.some(noPrice)], ['nolink', 'Sem link', i => i.options.some(needsLink)]];
+  const items = inSection.filter(FILTERS.find(f => f[0] === filter)![2]);
+  const done = list.items.filter(i => i.options.length).length;
+  const noLink = list.items.reduce((a, i) => a + i.options.filter(needsLink).length, 0);
+  /** Leva ao próximo item sem produto (desta parte da lista) e põe o cursor no campo do link. */
+  const nextMissing = () => {
+    const next = inSection.find(i => !i.options.length);
+    if (!next) { setNotice(`Todos os itens do ${SECTION_LABEL[section].toLowerCase()} têm produto.`); return; }
+    if (filter !== 'all' && filter !== 'missing') setFilter('missing');
+    window.setTimeout(() => {
+      document.getElementById(`item-${next.id}`)?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      (document.querySelector(`[data-item-link="${next.id}"]`) as HTMLElement | null)?.focus({preventScroll: true});
+    }, 50);
+  };
   const importItems = async () => {
     setBusy(true);
     try {
@@ -637,6 +686,13 @@ export function SchoolListEditor() {
     {progress && <Box mb={2}><Typography fontSize={13} mb={.5}>Lendo no seu Chrome: {progress.done} de {progress.total}</Typography>
       <LinearProgress variant="determinate" value={progress.total ? progress.done * 100 / progress.total : 0}/></Box>}
     <Card sx={{p: 2, mb: 2}}>
+      <Box mb={1.5}>
+        <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={1} flexWrap="wrap" mb={.5}>
+          <Typography fontWeight={700}>{done} de {list.items.length} itens com produto</Typography>
+          <Typography fontSize={13} color="text.secondary">{[noLink && `${noLink} sem link`, (list.no_price ?? 0) > 0 && `${list.no_price} sem preço`].filter(Boolean).join(' · ') || 'tudo com link e preço'}</Typography>
+        </Stack>
+        <LinearProgress variant="determinate" value={list.items.length ? done * 100 / list.items.length : 0} sx={{height: 8, borderRadius: 4}}/>
+      </Box>
       <Stack direction={{xs: 'column', md: 'row'}} gap={2} justifyContent="space-between">
         <Box><Typography fontWeight={700}>Coletivo</Typography><Typography fontSize={14}>{range(list.totals.coletivo)}</Typography></Box>
         <Box><Typography fontWeight={700}>Individual</Typography><Typography fontSize={14}>{range(list.totals.individual)}</Typography></Box>
@@ -666,8 +722,17 @@ export function SchoolListEditor() {
         placeholder={'Cole a lista da escola, um item por linha. Ex.:\n2 Colas brancas 90 g\nFolhas de ofício | 500 folhas'}/>
       <Box mt={1}><Button variant="contained" disabled={busy || !paste.trim()} onClick={importItems}>Adicionar itens</Button></Box>
     </Card>
-    {!items.length && <Empty text="Nenhum item nesta parte da lista ainda."/>}
-    <Stack gap={2}>
+    {inSection.length > 0 && <Stack direction="row" gap={.75} alignItems="center" flexWrap="wrap" mb={1.5}
+      sx={{position: 'sticky', top: 0, zIndex: 2, py: 1, bgcolor: tokens.paper}}>
+      {FILTERS.map(([key, label, test]) => { const n = inSection.filter(test).length;
+        return <Chip key={key} label={key === 'all' ? `${label} (${n})` : `${label} (${n})`} color={filter === key ? 'primary' : 'default'}
+          variant={filter === key ? 'filled' : 'outlined'} disabled={key !== 'all' && !n} onClick={() => setFilter(key)}/>; })}
+      <Box flex={1}/>
+      <Button size="small" variant="contained" disabled={!inSection.some(i => !i.options.length)} onClick={nextMissing}>Próximo que falta</Button>
+    </Stack>}
+    {!inSection.length && <Empty text="Nenhum item nesta parte da lista ainda."/>}
+    {inSection.length > 0 && !items.length && <Empty text="Nenhum item com esse filtro. Escolha Todos."/>}
+    <Stack gap={1.5}>
       {items.map(item => <ItemCard key={item.id} list={list} item={item} onChange={apply} onError={setError} onNotice={setNotice}/>)}
     </Stack>
     <Box mt={4}><Button color="error" onClick={removeList}>Excluir esta lista</Button></Box>
@@ -695,15 +760,30 @@ function useSharedProducts() {
 const usesText = (p: SharedProduct) => p.uses.map(u => `${u.school || 'escola'} ${u.grade}: ${u.item_name}`).join(' · ');
 
 /** Escolhe um produto já usado em outra lista (o mesmo cadastro: uma leitura vale para todas). */
-function SharedProductPicker({open, onClose, onPick}: {open: boolean; onClose: () => void; onPick: (p: SharedProduct) => void}) {
-  const [all, setAll] = useState<SharedProduct[]>([]), [q, setQ] = useState('');
-  useEffect(() => { if (open) api.get<SharedProduct[]>('/school-lists/products').then(r => setAll(r.data)).catch(() => setAll([])); }, [open]);
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = all.filter(p => words.every(w => `${p.title} ${usesText(p)}`.toLowerCase().includes(w))).slice(0, 50);
+function SharedProductPicker({open, item, onClose, onPick}: {open: boolean; item?: SchoolItem; onClose: () => void; onPick: (p: SharedProduct) => void}) {
+  const [all, setAll] = useState<SharedProduct[]>([]), [q, setQ] = useState(''), [everything, setEverything] = useState(false);
+  useEffect(() => { if (open) { setQ(''); setEverything(false); api.get<SharedProduct[]>('/school-lists/products').then(r => setAll(r.data)).catch(() => setAll([])); } }, [open]);
+  const words = plainText(q).split(/\s+/).filter(Boolean);
+  // Parecidos com o item primeiro: mesmo nome de item em outra lista vale mais; depois, palavras do item no título.
+  const want = item ? keyWords(`${item.name} ${item.color}`) : [];
+  const score = (p: SharedProduct) => {
+    if (!item) return 0;
+    const same = p.uses.some(u => plainText(u.item_name) === plainText(item.name)) ? 10 : 0;
+    const text = plainText(`${p.title} ${p.uses.map(u => u.item_name).join(' ')}`);
+    return same + want.filter(w => text.includes(w)).length;
+  };
+  const inItem = new Set(item?.options.map(o => o.product_id) ?? []);      // já é opção deste item: não oferece de novo
+  const scored = all.filter(p => !inItem.has(p.product_id)).map(p => ({p, s: score(p)}))
+    .filter(({p}) => words.every(w => plainText(`${p.title} ${usesText(p)}`).includes(w)));
+  const near = scored.filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+  const shown = (item && !everything && !words.length && near.length ? near : scored.sort((a, b) => b.s - a.s)).slice(0, 50).map(x => x.p);
   return <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
     <DialogTitle>Usar produto de outra lista</DialogTitle>
     <DialogContent>
       <TextField fullWidth size="small" autoFocus placeholder="Buscar pelo nome do produto ou do item" value={q} onChange={e => setQ(e.target.value)} sx={{my: 1}}/>
+      {item && !words.length && near.length > 0 && <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
+        <Typography fontSize={13} color="text.secondary">{everything ? 'Todos os produtos das listas' : `Parecidos com "${item.name}" (${near.length})`}</Typography>
+        <Button size="small" onClick={() => setEverything(e => !e)}>{everything ? 'Só os parecidos' : 'Ver todos'}</Button></Stack>}
       {!shown.length && <Typography color="text.secondary" fontSize={14}>Nenhum produto encontrado.</Typography>}
       <Stack gap={1}>{shown.map(p => <Stack key={p.product_id} direction="row" gap={1.25} alignItems="center"
         sx={{p: 1, border: `1px solid ${tokens.line}`, borderRadius: 1.5, cursor: 'pointer', '&:hover': {borderColor: tokens.ink}}} onClick={() => onPick(p)}>
@@ -712,7 +792,7 @@ function SharedProductPicker({open, onClose, onPick}: {open: boolean; onClose: (
           <Typography fontSize={14} fontWeight={600} noWrap>{p.title || p.original_url}</Typography>
           <Typography fontSize={12} color="text.secondary" noWrap>{usesText(p)}</Typography>
         </Box>
-        <Typography fontWeight={700} fontSize={14}>{p.price != null ? brl(p.price) : 'sem preço'}</Typography>
+        <Typography fontWeight={700} fontSize={14}>{p.price != null && p.price > 0 ? brl(p.price) : 'sem preço'}</Typography>
       </Stack>)}</Stack>
     </DialogContent>
     <DialogActions><Button onClick={onClose}>Cancelar</Button></DialogActions>

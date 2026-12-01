@@ -163,7 +163,8 @@ def plan(want: Need | None, title: str) -> Plan | None:
         got = _measure(title)
         if not got or got[0] != want.unit:
             return None
-        per = got[1] * pack
+        # Folhas no título já são o total ("Resma 1000 folhas kit 2 und"); g e ml são de cada unidade do kit.
+        per = got[1] if want.unit == "folhas" else got[1] * pack
         if per <= 0 or want.amount <= 0:
             return None                             # "0 folhas" no título ou no pedido: não dá para calcular
         qty = max(1, math.ceil(round(want.amount / per, 6)))

@@ -96,3 +96,22 @@ def test_zero_in_title_or_request_never_breaks():
     assert plan(need("Papel sulfite", "500 folhas"), "Papel 0 folhas") is None
     assert plan(need("Massinha", "1 kg"), "Massinha 0g") is None
     assert plan(need("Lápis", "0 folhas"), "Papel 100 folhas") is None
+
+
+def test_sheet_count_in_title_is_the_total_even_in_a_kit():
+    p = plan(need("Folhas de ofício A4", "1000 folhas"), "Papel Sulfite Oficio A4 Report Resma 1000 Folhas Kit 2 Und")
+    assert p.qty == 1 and p.leftover == ""
+
+
+def test_zero_price_option_stays_out_of_the_page_and_the_total():
+    from app.school_lists.service import grade_order, page_data, totals
+    items = [{"section": "coletivo", "name": "Cola", "requested": "1", "color": "", "options": [
+        {"label": "Opção 1", "title": "Cola", "price": 0.0, "original_price": None, "regular_price": None, "price_note": "",
+         "price_conditions": "", "buy_qty": 1, "image_source_url": "", "affiliate_url": "", "original_url": "u", "has_affiliate_link": False},
+        {"label": "Opção 2", "title": "Cola boa", "price": 19.0, "original_price": None, "regular_price": None, "price_note": "",
+         "price_conditions": "", "buy_qty": 1, "image_source_url": "", "affiliate_url": "", "original_url": "u2", "has_affiliate_link": False}]}]
+    assert totals(items)["coletivo"]["min"] == 19.0
+    page = page_data({"school": "X", "grade": "1º Ano", "year": 2027, "items": items})
+    assert [o["label"] for o in page["items"][0]["options"]] == ["Opção 2"]
+    assert sorted(["1º Ano", "2º Período", "Maternal III", "1º Período", "10º Ano", "2º Ano", "Maternal II"], key=grade_order) == \
+        ["Maternal II", "Maternal III", "1º Período", "2º Período", "1º Ano", "2º Ano", "10º Ano"]

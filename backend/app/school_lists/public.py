@@ -26,7 +26,7 @@ NOT_FOUND = ("<!doctype html><html lang='pt-BR'><meta charset='utf-8'><meta name
 
 def _published(db: Session, school: str) -> list[SchoolList]:
     rows = db.scalars(select(SchoolList).where(SchoolList.public.is_(True)).order_by(SchoolList.grade, SchoolList.id))
-    return [r for r in rows if service.school_slug(r) == school]
+    return sorted((r for r in rows if service.school_slug(r) == school), key=lambda r: service.grade_order(r.grade))
 
 
 def _options(lists: list[SchoolList]) -> list[tuple[str, str]]:

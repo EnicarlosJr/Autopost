@@ -243,7 +243,7 @@ def quality(c: dict, spec_points: int) -> int:
 
 
 def floor_reason(c: dict, score: int) -> str:
-    if c.get("price") is None:
+    if c.get("price") is None or c["price"] <= 0:
         return "sem preço"
     if c.get("rating") is not None and c["rating"] < MIN_RATING:
         return f"nota {c['rating']:g}"

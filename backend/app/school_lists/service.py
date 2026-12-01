@@ -50,6 +50,17 @@ def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
 
 
+def grade_order(grade: str) -> tuple:
+    """Ordem da escola: Maternal, Períodos e Anos, cada um pelo número (II antes de III, 2º antes de 10º)."""
+    text = matching.plain(grade)
+    roman = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5}
+    number = re.search(r"(\d+)", text)
+    n = int(number.group(1)) if number else next((v for k, v in sorted(roman.items(), key=lambda kv: -len(kv[0]))
+                                                  if re.search(rf"\b{k}\b", text)), 0)
+    stage = 0 if "maternal" in text or "bercario" in text else 1 if "periodo" in text else 2 if "ano" in text else 3
+    return stage, n, text
+
+
 def school_slug(school_list) -> str:
     return slugify(school_list.school) or "escola"
 
@@ -112,8 +123,8 @@ def is_unavailable(product: Product) -> bool:
 def effective_price(option: dict) -> float | None:
     """Preço que todos pagam: o do cartão quando o preço em destaque depende de Pix ou Mercado Pago."""
     price, regular = option.get("price"), option.get("regular_price")
-    if price is None:
-        return None
+    if price is None or price <= 0:
+        return None                     # R$ 0,00 é leitura errada: a opção fica sem preço (fora da página e do total)
     return regular if regular and regular > price else price
 
 
@@ -651,7 +662,7 @@ def page_data(detail: dict) -> dict:
                     # Cupom do anúncio: aparece na opção, mas não entra no total (cada pessoa precisa ativar no ML).
                     "coupon": o.get("coupon") or "",
                     "qty": o["buy_qty"], "qty_note": page_qty_note(o), "image": o["image_source_url"], "url": buy_link_from(o)}
-                   for o in item["options"] if o["price"] is not None and not o.get("unavailable")]
+                   for o in item["options"] if effective_price(o) is not None and not o.get("unavailable")]
         # Item sem opção com preço também aparece (fora do total), para a lista não ficar incompleta.
         items.append({"section": item["section"], "name": item["name"], "requested": item["requested"],
                       "color": item["color"], "options": options,

@@ -19,7 +19,7 @@ from app.products.urls import normalize_product_url
 from app.publications.service import approval_required, as_utc, conflict_reason, initial_status, offer_text, price_check_minutes
 from app.telegram import client as tg
 from app.telegram.parsing import (MAX_LINKS_PER_MESSAGE, Message, blocked_word, channel_username, is_ml, is_other_store,
-                                  is_short_ml, ml_product_url, parse_public_page)
+                                  is_short_ml, links_in, ml_product_url, parse_public_page)
 
 log = logging.getLogger(__name__)
 TZ = ZoneInfo("America/Sao_Paulo")
@@ -175,7 +175,8 @@ def poll_source(db: Session, source: TelegramSource, *, follow=follow_redirects,
 
 def poll_due(db: Session, **kw) -> int:
     limit = now() - timedelta(minutes=POLL_MINUTES)
-    rows = db.scalars(select(TelegramSource).where(TelegramSource.active.is_(True)))
+    # Grupos do WhatsApp são lidos pela extensão (whatsapp_due/ingest_whatsapp), não pelo servidor.
+    rows = db.scalars(select(TelegramSource).where(TelegramSource.active.is_(True), TelegramSource.kind != "whatsapp"))
     total = 0
     for source in rows:
         checked = as_utc(source.last_checked_at)
@@ -183,6 +184,73 @@ def poll_due(db: Session, **kw) -> int:
             continue
         total += poll_source(db, source, **kw)
         db.commit()
+    return total
+
+
+# --- Grupos do WhatsApp como fonte (lidos pela extensão) ----------------------------------------
+
+WHATSAPP_READ_MINUTES = 5     # cada grupo de origem é aberto no máximo a cada 5 min
+
+
+def whatsapp_due(db: Session, owner_id: int) -> TelegramSource | None:
+    """Próximo grupo do WhatsApp para a extensão ler. Marca a leitura na hora (vale como reserva)."""
+    limit = now() - timedelta(minutes=WHATSAPP_READ_MINUTES)
+    for source in db.scalars(select(TelegramSource).where(TelegramSource.owner_id == owner_id, TelegramSource.kind == "whatsapp",
+                                                          TelegramSource.active.is_(True)).order_by(TelegramSource.id)):
+        checked = as_utc(source.last_checked_at)
+        if checked is None or checked <= limit:
+            source.last_checked_at = now()
+            return source
+    return None
+
+
+def message_key(raw_id: str) -> int:
+    """Número estável a partir do identificador da mensagem do WhatsApp (texto)."""
+    import hashlib
+    return int(hashlib.sha1(raw_id.encode()).hexdigest()[:15], 16)
+
+
+def whatsapp_time(stamp: str) -> datetime | None:
+    """"14:32, 02/12/2026" (como o WhatsApp Web em português mostra) no horário de Brasília."""
+    m = re.search(r"(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s*m\.?)?,\s*(\d{1,2})/(\d{1,2})/(\d{2,4})", stamp or "", re.I)
+    if not m:
+        return None
+    hour, minute, ampm, a, b, year = m.groups()
+    hour, minute, a, b, year = int(hour), int(minute), int(a), int(b), int(year)
+    if ampm:                          # WhatsApp em inglês: 2:32 PM, 12/2/2026 (mês/dia)
+        hour = hour % 12 + (12 if ampm.lower() == "p" else 0)
+        a, b = b, a
+    year += 2000 if year < 100 else 0
+    try:
+        return datetime(year, b, a, hour, minute, tzinfo=TZ).astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def ingest_whatsapp(db: Session, source: TelegramSource, messages: list[dict], *, follow=follow_redirects) -> int:
+    """Mensagens lidas pela extensão no grupo de origem. Só valem as postadas depois que o grupo foi adicionado
+    (o histórico fica de fora) e nas últimas horas. Quem postou não é guardado.
+
+    Em grupos do WhatsApp, `last_message_id` guarda o horário (segundos) da última leitura concluída."""
+    created_at = as_utc(source.created_at) or now()
+    start = created_at.replace(second=0, microsecond=0)
+    if source.last_message_id:
+        previous = datetime.fromtimestamp(source.last_message_id, timezone.utc)
+        start = max(start, previous - timedelta(minutes=3))
+    start = max(start, now() - timedelta(hours=STALE_HOURS))
+    total = 0
+    for raw in messages:
+        posted = whatsapp_time(raw.get("stamp", ""))
+        if posted is None or posted < start:
+            continue
+        text = (raw.get("text") or "")[:4000]
+        message = Message(message_key(str(raw.get("id") or text)), text, links_in(text, list(raw.get("links") or [])), posted)
+        for item in _store_items(db, source, message, follow):
+            total += 1
+            if item.status == "waiting":
+                _queue_if_ready(db, item)
+    source.last_error = ""
+    source.last_message_id = int(now().timestamp())
     return total
 
 

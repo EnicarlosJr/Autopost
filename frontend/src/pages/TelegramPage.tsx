@@ -8,12 +8,12 @@ import {timeAgo} from '../labels';
 import {Empty, Feedback, LoadMore, Loading} from '../components/Feedback';
 import {Meta, PageHeader} from '../components/Ui';
 import {BulkBar, MultiPick, SelectAll, SelectMatching, eachItem, fetchAllIds, inBatches, useConfirm, useSelection} from '../components/Bulk';
-import {useGroupNames} from '../components/Fields';
+import {GroupPicker, useGroupNames} from '../components/Fields';
 import {DeleteIcon} from '../components/Icons';
 
 type Account = {configured: boolean; status: 'none' | 'code_sent' | 'password' | 'connected'; phone: string; display_name: string};
 type Dialog_ = {peer: string; title: string; username: string; broadcast: boolean};
-type Source = {id: number; kind: 'public' | 'private'; channel: string; title: string; groups: string[]; active: boolean; max_per_day: number;
+type Source = {id: number; kind: 'public' | 'private' | 'whatsapp'; channel: string; title: string; groups: string[]; active: boolean; max_per_day: number;
   gap_minutes: number; start_hour: number; end_hour: number; block_words: string; last_checked_at: string | null; last_error: string;
   last_24h: Record<string, number>};
 type Item = {id: number; source_id: number; source: string; text: string; link: string; product_url: string; status: string; detail: string;
@@ -91,12 +91,16 @@ function SourceDialog({draft, onClose, onSaved, onError}: {draft: Draft | null; 
   };
   const picked = dialogs?.find(d => d.peer === value.channel) ?? null;
   return <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-    <DialogTitle>{value.id ? 'Editar canal' : 'Copiar um canal do Telegram'}</DialogTitle>
+    <DialogTitle>{value.id ? 'Editar canal' : 'Copiar um canal ou grupo'}</DialogTitle>
     <DialogContent><Grid container spacing={2} sx={{pt: 1}}>
       <Grid item xs={12} md={4}><TextField select fullWidth label="Tipo" value={value.kind} disabled={Boolean(value.id)}
         onChange={e => set({kind: e.target.value as Draft['kind'], channel: ''})}>
-        <MenuItem value="public">Canal público (t.me/nome)</MenuItem><MenuItem value="private">Privado (pela sua conta)</MenuItem></TextField></Grid>
-      <Grid item xs={12} md={8}>{value.kind === 'public'
+        <MenuItem value="public">Telegram: canal público</MenuItem><MenuItem value="private">Telegram: privado (sua conta)</MenuItem>
+        <MenuItem value="whatsapp">Grupo do WhatsApp</MenuItem></TextField></Grid>
+      <Grid item xs={12} md={8}>{value.kind === 'whatsapp'
+        ? <GroupPicker value={value.channel} onChange={v => set({channel: v, title: v})} label="Grupo do WhatsApp de origem"
+            helperText="Nome exato do grupo, como aparece no WhatsApp. Você precisa participar dele."/>
+        : value.kind === 'public'
         ? <TextField fullWidth label="Canal" placeholder="@canaldeofertas ou https://t.me/canaldeofertas" value={value.channel}
             onChange={e => set({channel: e.target.value})}/>
         : <Autocomplete options={dialogs ?? []} loading={!dialogs && !dialogError} value={picked}
@@ -117,6 +121,9 @@ function SourceDialog({draft, onClose, onSaved, onError}: {draft: Draft | null; 
       <Grid item xs={12} md={8}><TextField fullWidth multiline minRows={3} label="Palavras proibidas na mensagem (uma por linha)" value={value.block_words}
         onChange={e => set({block_words: e.target.value})}/></Grid>
       <Grid item xs={12} md={4}><FormControlLabel control={<Switch checked={value.active} onChange={e => set({active: e.target.checked})}/>} label="Copiando"/></Grid>
+      {value.kind === 'whatsapp' && <Grid item xs={12}><Alert severity="warning">A extensão abre este grupo na sua aba do WhatsApp Web
+        a cada 5 min para ler as mensagens novas (a conversa aberta na aba muda). Ler grupos de forma automática é contra as regras do
+        WhatsApp e soma risco ao seu número. Só o texto e os links são lidos: nome e telefone de quem postou não são guardados.</Alert></Grid>}
       <Grid item xs={12}><Alert severity="info">Só links do Mercado Livre são copiados. O texto do canal não é usado: a mensagem sai com o seu modelo,
         o seu #publi e o seu link de afiliado, gerado no seu Chrome antes do envio. As mensagens que já estavam no canal ficam de fora.</Alert></Grid>
     </Grid></DialogContent>
@@ -143,8 +150,10 @@ function SourcesTab() {
   const check = async (s: Source) => {
     setError(''); setNotice('');
     try {
-      const {data} = await api.post<{created: number; error: string}>(`/telegram/sources/${s.id}/check`);
-      if (data.error) setError(data.error); else setNotice(`"${s.title}": ${data.created} oferta(s) nova(s).`);
+      const {data} = await api.post<{created: number; error: string; waiting_extension?: boolean}>(`/telegram/sources/${s.id}/check`);
+      if (data.error) setError(data.error);
+      else if (data.waiting_extension) setNotice(`"${s.title}": a extensão abre o grupo no WhatsApp Web em até 30 segundos.`);
+      else setNotice(`"${s.title}": ${data.created} oferta(s) nova(s).`);
     } catch (e) { setError(apiError(e, 'Não foi possível ler o canal.')); }
     load();
   };
@@ -163,7 +172,7 @@ function SourcesTab() {
     <AccountCard onChange={load}/>
     <Feedback error={error} notice={notice} onRetry={load} onClose={() => { setError(''); setNotice(''); }}/>
     <Loading show={loading}/>
-    {!loading && !sources.length && <Empty text="Nenhum canal ainda. Adicione um canal de ofertas do Telegram para copiar para os seus grupos."/>}
+    {!loading && !sources.length && <Empty text="Nenhum canal ainda. Adicione um canal do Telegram ou um grupo do WhatsApp para copiar para os seus grupos."/>}
     {sources.length > 0 && <SelectAll total={sources.length} selected={sel.count} onAll={() => sel.setAll(sources.map(s => s.id))} onNone={sel.clear}/>}
     <Stack spacing={2} mt={1}>
       {sources.map(s => <Card key={s.id} variant="outlined" sx={{opacity: s.active ? 1 : .6, borderColor: sel.has(s.id) ? 'primary.main' : undefined}}><CardContent>
@@ -172,7 +181,7 @@ function SourcesTab() {
           <Box flex={1} minWidth={0}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography variant="h6" fontWeight={700}>{s.title || s.channel}</Typography>
-              <Chip size="small" label={s.kind === 'public' ? `@${s.channel}` : 'Privado'}/>
+              <Chip size="small" label={s.kind === 'public' ? `@${s.channel}` : s.kind === 'whatsapp' ? 'WhatsApp' : 'Telegram privado'}/>
               {!s.active && <Chip size="small" label="Pausado"/>}
               {(s.last_24h.queued ?? 0) > 0 && <Chip size="small" color="success" label={`${s.last_24h.queued} na fila (24 h)`}/>}
               {(s.last_24h.failed ?? 0) > 0 && <Chip size="small" color="error" label={`${s.last_24h.failed} falha(s)`}/>}
@@ -261,7 +270,7 @@ function ItemsTab() {
 export default function TelegramPage() {
   const [tab, setTab] = useState<'sources' | 'items'>('sources');
   return <Box>
-    <PageHeader title="Telegram" description="Canais de ofertas do Telegram copiados para os seus grupos do WhatsApp, com o seu link e o seu modelo."/>
+    <PageHeader title="Copiar ofertas" description="Canais do Telegram e grupos do WhatsApp copiados para os seus grupos, com o seu link e o seu modelo."/>
     <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{mb: 2}}>
       <Tab value="sources" label="Canais"/><Tab value="items" label="Mensagens recebidas"/>
     </Tabs>

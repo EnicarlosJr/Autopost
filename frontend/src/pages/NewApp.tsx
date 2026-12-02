@@ -57,7 +57,7 @@ type NavItem = {label: string; to: string; also?: string[]; count?: (c: Counts) 
 const NAV: {group: string; items: NavItem[]}[] = [
   {group: 'Encontrar', items: [{label: 'Ofertas do dia', to: '/radar'},
     {label: 'Buscas automáticas', to: '/searches', also: ['/listings'], count: c => c.listings},
-    {label: 'Telegram', to: '/telegram'}]},
+    {label: 'Copiar ofertas', to: '/telegram'}]},
   {group: 'Publicar', items: [{label: 'Campanhas', to: '/campaigns'},
     // Falhas ficam dentro da Fila: o número fica vermelho quando há falha.
     {label: 'Fila', to: '/queue', count: c => c.failed || c.approval, alert: c => c.failed > 0},

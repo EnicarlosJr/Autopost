@@ -113,7 +113,7 @@ def list_dialogs(db: Session = Depends(get_db), user: User = Depends(require_use
 # --- Canais --------------------------------------------------------------------------------------
 
 class SourceIn(BaseModel):
-    kind: str = Field(default="public", pattern="^(public|private)$")
+    kind: str = Field(default="public", pattern="^(public|private|whatsapp)$")
     channel: str = Field(min_length=2, max_length=200)
     title: str = Field(default="", max_length=200)
     groups: list[str] = Field(default_factory=list, max_length=30)
@@ -129,7 +129,11 @@ class SourceIn(BaseModel):
         if self.end_hour <= self.start_hour:
             raise ValueError("O horário final precisa ser depois do inicial")
         self.groups = list(dict.fromkeys(g.strip()[:160] for g in self.groups if g.strip()))
-        if self.kind == "public":
+        if self.kind == "whatsapp":
+            self.channel = " ".join(self.channel.split())[:160]
+            if any(g.casefold() == self.channel.casefold() for g in self.groups):
+                raise ValueError("O grupo de origem não pode receber as próprias ofertas")
+        elif self.kind == "public":
             name = channel_username(self.channel)
             if not name:
                 raise ValueError("Canal público inválido. Use @nome ou o link t.me/nome")
@@ -163,6 +167,8 @@ def list_sources(db: Session = Depends(get_db), user: User = Depends(require_use
 def _apply(source: TelegramSource, data: SourceIn) -> None:
     if source.channel != data.channel:
         source.last_message_id = 0      # canal novo: a primeira leitura só marca onde parou
+        if source.id:
+            source.created_at = service.now()   # grupo do WhatsApp trocado: o histórico do grupo novo fica de fora
     for name in ("kind", "channel", "active", "max_per_day", "gap_minutes", "start_hour", "end_hour", "block_words"):
         setattr(source, name, getattr(data, name))
     source.title = data.title.strip() or source.title or data.channel
@@ -181,7 +187,8 @@ def create_source(data: SourceIn, db: Session = Depends(get_db), user: User = De
     _apply(source, data)
     db.add(source)
     db.flush()
-    service.poll_source(db, source)      # confere o canal agora e marca a última mensagem
+    if source.kind != "whatsapp":
+        service.poll_source(db, source)  # confere o canal agora e marca a última mensagem
     db.commit()
     return _source_read(source, {})
 
@@ -204,9 +211,50 @@ def delete_source(source_id: int, db: Session = Depends(get_db), user: User = De
 @router.post("/sources/{source_id}/check")
 def check_now(source_id: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
     source = _own_source(db, user, source_id)
+    if source.kind == "whatsapp":
+        source.last_checked_at = None    # a extensão abre o grupo na próxima volta (até 30 s)
+        db.commit()
+        return {"created": 0, "error": "", "waiting_extension": True}
     created = service.poll_source(db, source)
     db.commit()
     return {"created": created, "error": source.last_error}
+
+
+class WaMessage(BaseModel):
+    id: str = Field(default="", max_length=300)
+    text: str = Field(default="", max_length=8000)
+    links: list[str] = Field(default_factory=list, max_length=20)
+    stamp: str = Field(default="", max_length=60)
+
+
+class WaRead(BaseModel):
+    messages: list[WaMessage] = Field(default_factory=list, max_length=200)
+    error: str = Field(default="", max_length=1000)
+
+
+@router.get("/whatsapp/due")
+def whatsapp_due(db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Próximo grupo do WhatsApp de origem para a extensão ler (ou null)."""
+    source = service.whatsapp_due(db, user.id)
+    if source is None:
+        return None
+    db.commit()
+    return {"id": source.id, "group": source.channel}
+
+
+@router.post("/sources/{source_id}/messages")
+def whatsapp_messages(source_id: int, data: WaRead, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """A extensão leu o grupo de origem: guarda os links novos e agenda nos grupos de destino."""
+    source = _own_source(db, user, source_id)
+    if source.kind != "whatsapp":
+        raise HTTPException(409, "Este canal não é um grupo do WhatsApp")
+    if data.error:
+        source.last_error = data.error
+        db.commit()
+        return {"created": 0}
+    created = service.ingest_whatsapp(db, source, [m.model_dump() for m in data.messages])
+    db.commit()
+    return {"created": created}
 
 
 # --- Mensagens recebidas -------------------------------------------------------------------------

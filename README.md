@@ -86,9 +86,9 @@ Um termo também pode ser **`ofertas do dia`** (botão "+ Ofertas do dia do ML")
 
 O histórico de preço de cada anúncio fica guardado. Use o fuso de `APP_TIMEZONE` (padrão `America/Sao_Paulo`) para os horários da agenda.
 
-## Telegram: copiar canais de ofertas para o WhatsApp
+## Copiar ofertas: canais do Telegram e grupos do WhatsApp
 
-Em **Telegram**, adicione canais de ofertas e escolha os grupos do WhatsApp que recebem. Cada oferta nova do canal vira uma publicação com **o seu modelo, o seu #publi e o seu link de afiliado**. O texto do canal não é copiado: ele só serve para achar o produto.
+Em **Copiar ofertas**, adicione canais do Telegram ou grupos do WhatsApp e escolha os grupos do WhatsApp que recebem. Cada oferta nova do canal vira uma publicação com **o seu modelo, o seu #publi e o seu link de afiliado**. O texto do canal não é copiado: ele só serve para achar o produto.
 
 1. **Canais públicos** (abrem em `t.me/nome`): o servidor lê a página pública `t.me/s/<canal>` a cada 2 min, sem login.
 2. **Canais e grupos privados**: conecte a sua conta em Telegram > "Sua conta do Telegram" (telefone, código e, se tiver, a senha de duas etapas) e escolha o canal na lista. Precisa de `TELEGRAM_API_ID` e `TELEGRAM_API_HASH` no `.env` (crie em my.telegram.org > API development tools). A conta é usada só para ler. A sessão fica no banco do servidor e nunca é devolvida pela API. "Desconectar" encerra a sessão no Telegram.
@@ -96,6 +96,8 @@ Em **Telegram**, adicione canais de ofertas e escolha os grupos do WhatsApp que 
 4. **Leitura no Chrome.** A extensão lê nome, preço e foto (uma oferta por vez, antes das buscas). O seu `meli.la` é gerado pela preparação normal da fila, até 30 min antes do envio.
 5. **Ritmo, por canal:** máximo por dia em cada grupo (padrão 20), intervalo mínimo entre ofertas do canal no mesmo grupo (padrão 15 min, mais uma variação aleatória) e janela de envio (padrão 8h–22h). Fora da janela ou do limite, a oferta fica em "Não copiada" com o motivo. Palavras proibidas descartam a mensagem.
 6. **Sem duplicar:** vale a regra de uma publicação ativa por produto e grupo (e 24 h para repostar). Oferta que espera leitura por mais de 3 h é descartada. Na primeira leitura de um canal, as mensagens antigas ficam de fora.
+
+7. **Grupos do WhatsApp como fonte** (tipo "Grupo do WhatsApp"): informe o nome exato de um grupo do qual você participa. A extensão abre esse grupo na sua aba do WhatsApp Web a cada 5 min no máximo, sem trazer a janela para a frente e nunca no meio de um envio. Ela lê as últimas 40 mensagens (abrindo o "Ler mais") e manda ao Autopost só o texto, os links e o horário. Nome e telefone de quem postou não saem da aba, e as suas próprias mensagens são ignoradas. Valem só as mensagens postadas depois que o grupo foi adicionado, nas últimas 3 h. Um grupo não pode copiar para ele mesmo. **Atenção:** ler grupos de forma automática é contra as regras do WhatsApp e soma risco ao seu número. A conversa aberta na aba muda durante a leitura.
 
 As publicações saem **já aprovadas** (envio automático): o envio segue a fila e o intervalo da extensão. Em **Mensagens recebidas** dá para ver a situação de cada oferta e, em massa, **Tentar de novo** ou **Ignorar**.
 
@@ -250,6 +252,6 @@ pytest tests_e2e                            # extensão: leitura de preço, busc
 
 ## API
 
-REST em `/api`: `products` (inclui `/from-browser` e `/{id}/browser-data`), `publications` (inclui `/queue`, `/summary`, `/bulk/approve`, `/{id}/claim`, `/{id}/sent`, `/{id}/failed`), `automations/settings`, `searches` (inclui `/due`, `/{id}/run`, `/{id}/results`), `listings` (inclui `/approve`, `/accept-all`, `/discard`), `group-schedules`, `ml-categories` (inclui `/children`, `/search`, `/favorites`, `/sync`, `/import`), `niches`, `campaigns` (inclui `/options`, `/preview`, `/{id}/confirm`, `/pause`, `/resume`, `/cancel`, `/duplicate`, `/{id}/searches/{sid}/best`, `/{id}/searches/remove`), `publications/bulk/delete`, `listings/restore`, `DELETE automations/logs`, `automations/template-preview`, `automations/logs`, `auth/login`, `auth/password`, `telegram` (inclui `/account`, `/account/code`, `/account/confirm`, `/dialogs`, `/sources`, `/sources/{id}/check`, `/items`, `/items/retry`, `/items/ignore`, `/due`, `/items/{id}/capture`, `/items/{id}/failed`). Listas aceitam `limit` e `offset` e devolvem o total no cabeçalho `X-Total-Count`.
+REST em `/api`: `products` (inclui `/from-browser` e `/{id}/browser-data`), `publications` (inclui `/queue`, `/summary`, `/bulk/approve`, `/{id}/claim`, `/{id}/sent`, `/{id}/failed`), `automations/settings`, `searches` (inclui `/due`, `/{id}/run`, `/{id}/results`), `listings` (inclui `/approve`, `/accept-all`, `/discard`), `group-schedules`, `ml-categories` (inclui `/children`, `/search`, `/favorites`, `/sync`, `/import`), `niches`, `campaigns` (inclui `/options`, `/preview`, `/{id}/confirm`, `/pause`, `/resume`, `/cancel`, `/duplicate`, `/{id}/searches/{sid}/best`, `/{id}/searches/remove`), `publications/bulk/delete`, `listings/restore`, `DELETE automations/logs`, `automations/template-preview`, `automations/logs`, `auth/login`, `auth/password`, `telegram` (inclui `/account`, `/account/code`, `/account/confirm`, `/dialogs`, `/sources`, `/sources/{id}/check`, `/items`, `/items/retry`, `/items/ignore`, `/due`, `/items/{id}/capture`, `/items/{id}/failed`, `/whatsapp/due`, `/sources/{id}/messages`). Listas aceitam `limit` e `offset` e devolvem o total no cabeçalho `X-Total-Count`.
 
 Após 5 senhas erradas em 15 minutos para o mesmo e-mail e IP, o login fica bloqueado temporariamente. Tokens de usuários desativados deixam de valer na hora.

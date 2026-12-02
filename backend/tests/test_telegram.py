@@ -165,3 +165,40 @@ def test_failures_retry_and_sources_api(env, monkeypatch):
     assert client.get("/api/telegram/account").json()["status"] == "none"
     assert client.delete(f"/api/telegram/sources/{sid}").status_code == 204
     assert client.get("/api/telegram/items").json() == []
+
+
+def test_whatsapp_time_formats():
+    assert service.whatsapp_time("14:32, 02/12/2026") == datetime(2026, 12, 2, 17, 32, tzinfo=timezone.utc)
+    assert service.whatsapp_time("[2:32 PM, 12/2/2026] ") == datetime(2026, 12, 2, 17, 32, tzinfo=timezone.utc)
+    assert service.whatsapp_time("ontem") is None
+
+
+def test_whatsapp_group_as_source(env):
+    client, Session = env
+    r = client.post("/api/telegram/sources", json={"kind": "whatsapp", "channel": " Promoções  da Ana ", "groups": ["Ofertas"],
+                                                   "start_hour": 0, "end_hour": 24})
+    assert r.status_code == 201 and r.json()["channel"] == "Promoções da Ana"
+    sid = r.json()["id"]
+    bad = client.post("/api/telegram/sources", json={"kind": "whatsapp", "channel": "Ofertas", "groups": ["ofertas"]})
+    assert bad.status_code == 422                                  # não copia um grupo para ele mesmo
+    # A extensão pede um grupo para ler; logo depois não há outro (lido no máximo a cada 5 min).
+    due = client.get("/api/telegram/whatsapp/due").json()
+    assert due == {"id": sid, "group": "Promoções da Ana"} and client.get("/api/telegram/whatsapp/due").json() is None
+    stamp = lambda dt: dt.astimezone(service.TZ).strftime("%H:%M, %d/%m/%Y")
+    now = datetime.now(timezone.utc)
+    with Session() as db:
+        db.query(TelegramSource).filter(TelegramSource.id == sid).update({"created_at": now - timedelta(hours=1)}); db.commit()
+    msgs = [{"id": "false_1@g.us_A", "text": "velha https://www.mercadolivre.com.br/p/MLB100100", "stamp": stamp(now - timedelta(hours=2))},
+            {"id": "false_1@g.us_B", "text": "Fone bluetooth 🔥", "links": ["https://www.mercadolivre.com.br/fone/p/MLB200200?matt_word=ana"],
+             "stamp": stamp(now)},
+            {"id": "false_1@g.us_C", "text": "sem link", "stamp": stamp(now)}]
+    assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 1}
+    # Lida de novo (mesmas mensagens na tela): não duplica.
+    assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 0}
+    item = client.get("/api/telegram/items").json()[0]
+    assert item["product_url"] == "https://www.mercadolivre.com.br/p/MLB200200" and item["status"] == "waiting"
+    # Erro na leitura fica no canal; "Ler agora" libera uma nova leitura.
+    client.post(f"/api/telegram/sources/{sid}/messages", json={"error": "Não encontrei a conversa"})
+    assert client.get("/api/telegram/sources").json()[0]["last_error"] == "Não encontrei a conversa"
+    assert client.post(f"/api/telegram/sources/{sid}/check").json()["waiting_extension"]
+    assert client.get("/api/telegram/whatsapp/due").json()["id"] == sid

@@ -51,6 +51,9 @@ def test_resolve_link_follows_shorteners():
     assert service.resolve_link("https://meli.la/zzz", follow) == ("", "https://meli.la/zzz")
     assert service.resolve_link("https://amzn.to/xyz", follow) is None
     assert service.resolve_link("https://bit.ly/nada", follow) is None
+    # meli.la de verdade leva à página /social/ do afiliado: o servidor não acha o produto, a extensão abre no Chrome.
+    social = {"https://meli.la/2Lb": ["https://www.mercadolivre.com.br/social/fulano?matt_word=x&ref=abc"]}
+    assert service.resolve_link("https://meli.la/2Lb", lambda u: social.get(u, [])) == ("", "https://meli.la/2Lb")
 
 
 def test_blocked_words():
@@ -84,17 +87,20 @@ def test_poll_capture_and_queue_in_groups(env, monkeypatch):
     M = lambda mid, text: Message(mid, text, links_in(text))
     pages = [[M(100, "antiga https://meli.la/old")],
              [M(100, "antiga https://meli.la/old"), M(101, "Air fryer https://meli.la/abc"),
-              M(102, "Relógio réplica https://www.mercadolivre.com.br/x/p/MLB555555"), M(103, "sem link")]]
+              M(102, "Relógio réplica https://www.mercadolivre.com.br/x/p/MLB555555"), M(103, "sem link"),
+              M(104, "Na Amazon https://amzn.to/abc")]]
     reader = lambda db, source, min_id: (pages.pop(0), "Promos do Zé")
     follow = lambda url: []
     with Session() as db:
         s = db.get(TelegramSource, sid)
         assert service.poll_source(db, s, reader=reader, follow=follow) == 0 and s.last_message_id == 100   # só marca onde parou
-        assert service.poll_source(db, s, reader=reader, follow=follow) == 2 and s.title == "Promos do Zé"
+        assert service.poll_source(db, s, reader=reader, follow=follow) == 1 and s.title == "Promos do Zé"
+        assert s.last_result == "4 mensagem(ns) nova(s), 3 com link, 1 oferta(s) do Mercado Livre"
         db.commit()
     items = client.get("/api/telegram/items").json()
     assert {i["status"] for i in items} == {"waiting", "skipped"}
-    assert next(i for i in items if i["status"] == "skipped")["detail"] == 'Palavra bloqueada: "réplica"'
+    assert {i["detail"] for i in items if i["status"] == "skipped"} == {
+        'Palavra bloqueada: "réplica"', "Sem link do Mercado Livre (só ofertas do Mercado Livre são copiadas)"}
     # A extensão pega o link, abre no Chrome (o meli.la de lá leva ao produto) e devolve a leitura.
     due = client.get("/api/telegram/due").json()
     assert due["url"] == "https://meli.la/abc" and due["product_url"] == ""
@@ -192,7 +198,10 @@ def test_whatsapp_group_as_source(env):
             {"id": "false_1@g.us_B", "text": "Fone bluetooth 🔥", "links": ["https://www.mercadolivre.com.br/fone/p/MLB200200?matt_word=ana"],
              "stamp": stamp(now)},
             {"id": "false_1@g.us_C", "text": "sem link", "stamp": stamp(now)}]
+    msgs.append({"id": "false_1@g.us_D", "text": "hora estranha", "stamp": "ontem"})
     assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 1}
+    assert client.get("/api/telegram/sources").json()[0]["last_result"] == (
+        "4 mensagem(ns) lida(s), 2 nova(s), 1 com link, 1 oferta(s) do Mercado Livre. 1 sem horário reconhecido")
     # Lida de novo (mesmas mensagens na tela): não duplica.
     assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 0}
     item = client.get("/api/telegram/items").json()[0]

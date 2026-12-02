@@ -99,30 +99,28 @@ def follow_redirects(url: str, hops: int = 6) -> list[str]:
 
 
 def resolve_link(url: str, follow=follow_redirects) -> tuple[str, str] | None:
-    """(endereço do produto, link para a extensão abrir). Sem o produto ainda, a extensão segue o link.
+    """(endereço do produto, link para a extensão abrir). Sem o produto ainda, a extensão abre o link no Chrome.
 
+    O meli.la costuma levar a uma página /social/ do afiliado, e só o navegador chega ao produto:
+    por isso todo link do Mercado Livre que o servidor não resolve vai para a extensão.
     None = o link não leva ao Mercado Livre (outra loja, rede social, etc.)."""
     if direct := ml_product_url(url):
         return direct, direct
     if is_other_store(url):
         return None
-    if is_ml(url) and not is_short_ml(url):
-        return None        # página do ML que não é de produto (lista, perfil, busca)
-    last_ml = url if is_short_ml(url) else ""
+    ml_link = is_ml(url)
     for hop in follow(url):
         if product := ml_product_url(hop):
             return product, product
         if is_other_store(hop):
             return None
-        if is_short_ml(hop):
-            last_ml = hop
-        elif is_ml(hop):
-            return None
-    return ("", last_ml) if last_ml else None
+        ml_link = ml_link or is_ml(hop)
+    return ("", url) if ml_link else None
 
 
 def _store_items(db: Session, source: TelegramSource, message: Message, follow=follow_redirects) -> list[TelegramItem]:
     items = []
+    ml_found = False
     word = blocked_word(message.text, source.block_words)
     for link in message.links:
         if len(items) >= MAX_LINKS_PER_MESSAGE:
@@ -131,6 +129,7 @@ def _store_items(db: Session, source: TelegramSource, message: Message, follow=f
         if resolved is None:
             continue
         product_url, open_url = resolved
+        ml_found = True
         item = TelegramItem(source_id=source.id, message_id=message.id, text=message.text[:4000], link=open_url[:2048],
                             product_url=product_url[:2048], posted_at=message.posted_at)
         if word:
@@ -142,6 +141,17 @@ def _store_items(db: Session, source: TelegramSource, message: Message, follow=f
         except IntegrityError:
             continue
         items.append(item)
+    if not ml_found and message.links:
+        # Nada some sem aviso: a mensagem aparece em "Mensagens recebidas" com o motivo.
+        item = TelegramItem(source_id=source.id, message_id=message.id, text=message.text[:4000], link=message.links[0][:2048],
+                            posted_at=message.posted_at, status="skipped",
+                            detail="Sem link do Mercado Livre (só ofertas do Mercado Livre são copiadas)")
+        try:
+            with db.begin_nested():
+                db.add(item)
+                db.flush()
+        except IntegrityError:
+            pass
     return items
 
 
@@ -161,15 +171,18 @@ def poll_source(db: Session, source: TelegramSource, *, follow=follow_redirects,
     newest = max(m.id for m in messages)
     if not source.last_message_id:
         source.last_message_id = newest
+        source.last_result = "Primeira leitura: as mensagens antigas ficam de fora; as próximas serão copiadas"
         return 0
     fresh = [m for m in messages if m.id > source.last_message_id]
+    with_links = sum(1 for m in fresh if m.links)
     source.last_message_id = max(newest, source.last_message_id)
     created = 0
     for message in fresh:
         for item in _store_items(db, source, message, follow):
-            created += 1
             if item.status == "waiting":
+                created += 1
                 _queue_if_ready(db, item)
+    source.last_result = f"{len(fresh)} mensagem(ns) nova(s), {with_links} com link, {created} oferta(s) do Mercado Livre"
     return created
 
 
@@ -238,18 +251,25 @@ def ingest_whatsapp(db: Session, source: TelegramSource, messages: list[dict], *
         previous = datetime.fromtimestamp(source.last_message_id, timezone.utc)
         start = max(start, previous - timedelta(minutes=3))
     start = max(start, now() - timedelta(hours=STALE_HOURS))
-    total = 0
+    total = new = no_time = links = 0
     for raw in messages:
         posted = whatsapp_time(raw.get("stamp", ""))
-        if posted is None or posted < start:
+        if posted is None:
+            no_time += 1
             continue
+        if posted < start:
+            continue
+        new += 1
         text = (raw.get("text") or "")[:4000]
         message = Message(message_key(str(raw.get("id") or text)), text, links_in(text, list(raw.get("links") or [])), posted)
+        links += bool(message.links)
         for item in _store_items(db, source, message, follow):
-            total += 1
             if item.status == "waiting":
+                total += 1
                 _queue_if_ready(db, item)
     source.last_error = ""
+    source.last_result = (f"{len(messages)} mensagem(ns) lida(s), {new} nova(s), {links} com link, {total} oferta(s) do Mercado Livre"
+                          + (f". {no_time} sem horário reconhecido" if no_time else ""))
     source.last_message_id = int(now().timestamp())
     return total
 
@@ -395,7 +415,9 @@ def apply_capture(db: Session, item: TelegramItem, data, rng: random.Random | No
     from app.products.sources import marketplace_of
     url = item.product_url or ml_product_url(getattr(data, "canonical_url", "") or "") or ml_product_url(data.page_url or "")
     if not url:
-        item.status, item.detail = "skipped", "O link não leva a uma página de produto do Mercado Livre"
+        where = getattr(data, "page_url", "") or ""
+        item.status, item.detail = "skipped", ("O link abriu a vitrine do afiliado, não um produto" if "/social/" in where
+                                               else "O link não leva a uma página de produto do Mercado Livre") + (f" ({where[:120]})" if where else "")
         return
     item.product_url = url
     original = normalize_product_url(url)

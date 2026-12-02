@@ -43,6 +43,7 @@ class TelegramSource(Base):
     last_message_id: Mapped[int] = mapped_column(BigInteger, default=0)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
+    last_result: Mapped[str] = mapped_column(Text, default="", server_default="")   # resumo da última leitura
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

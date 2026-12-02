@@ -146,7 +146,7 @@ class SourceIn(BaseModel):
 def _source_read(s: TelegramSource, counts: dict[str, int]) -> dict:
     return {"id": s.id, "kind": s.kind, "channel": s.channel, "title": s.title, "groups": service.groups_of(s), "active": s.active,
             "max_per_day": s.max_per_day, "gap_minutes": s.gap_minutes, "start_hour": s.start_hour, "end_hour": s.end_hour,
-            "block_words": s.block_words, "last_checked_at": s.last_checked_at, "last_error": s.last_error,
+            "block_words": s.block_words, "last_checked_at": s.last_checked_at, "last_error": s.last_error, "last_result": s.last_result or "",
             "last_24h": counts}
 
 

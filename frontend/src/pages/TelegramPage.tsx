@@ -14,11 +14,11 @@ import {DeleteIcon} from '../components/Icons';
 type Account = {configured: boolean; status: 'none' | 'code_sent' | 'password' | 'connected'; phone: string; display_name: string};
 type Dialog_ = {peer: string; title: string; username: string; broadcast: boolean};
 type Source = {id: number; kind: 'public' | 'private' | 'whatsapp'; channel: string; title: string; groups: string[]; active: boolean; max_per_day: number;
-  gap_minutes: number; start_hour: number; end_hour: number; block_words: string; last_checked_at: string | null; last_error: string;
+  gap_minutes: number; start_hour: number; end_hour: number; block_words: string; last_checked_at: string | null; last_error: string; last_result: string;
   last_24h: Record<string, number>};
 type Item = {id: number; source_id: number; source: string; text: string; link: string; product_url: string; status: string; detail: string;
   attempts: number; product_id: number | null; publication_ids: number[]; created_at: string};
-type Draft = Omit<Source, 'id' | 'last_checked_at' | 'last_error' | 'last_24h'> & {id?: number};
+type Draft = Omit<Source, 'id' | 'last_checked_at' | 'last_error' | 'last_result' | 'last_24h'> & {id?: number};
 
 const EMPTY: Draft = {kind: 'public', channel: '', title: '', groups: [], active: true, max_per_day: 20, gap_minutes: 15, start_hour: 8, end_hour: 22,
   block_words: 'réplica\nusado\nrecondicionado'};
@@ -144,7 +144,7 @@ function SourcesTab() {
   }, []);
   useEffect(() => { load(); extensionStatus().then(s => setExtension(Boolean(s))); const t = setInterval(load, 20000); return () => clearInterval(t); }, [load]);
   const body = (s: Source, patch: Partial<Draft> = {}) => {
-    const {id, last_checked_at, last_error, last_24h, ...rest} = s; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const {id, last_checked_at, last_error, last_result, last_24h, ...rest} = s; // eslint-disable-line @typescript-eslint/no-unused-vars
     return {...rest, ...patch};
   };
   const check = async (s: Source) => {
@@ -189,7 +189,7 @@ function SourcesTab() {
             <Meta items={[`Para ${s.groups.join(', ') || 'nenhum grupo'}`, `Até ${s.max_per_day}/dia por grupo`, `Intervalo ${s.gap_minutes} min`,
               `Das ${s.start_hour}h às ${s.end_hour}h`]}/>
             <Typography variant="body2" color={s.last_error ? 'error' : 'text.secondary'} mt={.75}>
-              {s.last_error || `Lido ${timeAgo(s.last_checked_at)}.`}</Typography>
+              {s.last_error || `Lido ${timeAgo(s.last_checked_at)}${s.last_result ? `: ${s.last_result}` : ''}.`}</Typography>
           </Box>
           <Stack direction="row" spacing={1} alignItems="flex-start" flexWrap="wrap" useFlexGap>
             <Button size="small" variant="outlined" disabled={!s.active} onClick={() => check(s)}>Ler agora</Button>

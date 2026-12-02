@@ -15,15 +15,17 @@ type Account = {configured: boolean; status: 'none' | 'code_sent' | 'password' |
 type Dialog_ = {peer: string; title: string; username: string; broadcast: boolean};
 type Source = {id: number; kind: 'public' | 'private' | 'whatsapp'; channel: string; title: string; groups: string[]; active: boolean; max_per_day: number;
   gap_minutes: number; start_hour: number; end_hour: number; block_words: string; last_checked_at: string | null; last_error: string; last_result: string;
-  last_24h: Record<string, number>};
+  last_24h: Record<string, number>; mode: 'instant' | 'daily'};
+type Today = {group: string; ready: number; queued_today: number; sources: string[]; next_slot: string | null; max_per_day: number;
+  gap_minutes: number; start_hour: number; end_hour: number};
 type Item = {id: number; source_id: number; source: string; text: string; link: string; product_url: string; status: string; detail: string;
   attempts: number; product_id: number | null; publication_ids: number[]; created_at: string};
 type Draft = Omit<Source, 'id' | 'last_checked_at' | 'last_error' | 'last_result' | 'last_24h'> & {id?: number};
 
 const EMPTY: Draft = {kind: 'public', channel: '', title: '', groups: [], active: true, max_per_day: 20, gap_minutes: 15, start_hour: 8, end_hour: 22,
-  block_words: 'réplica\nusado\nrecondicionado'};
+  block_words: 'réplica\nusado\nrecondicionado', mode: 'daily'};
 const STATUS: Record<string, [string, 'default' | 'success' | 'warning' | 'error' | 'info']> = {
-  waiting: ['Esperando leitura', 'info'], capturing: ['Lendo no Chrome', 'info'], queued: ['Na fila do WhatsApp', 'success'],
+  waiting: ['Esperando leitura', 'info'], capturing: ['Lendo no Chrome', 'info'], ready: ['Esperando horário do grupo', 'info'], queued: ['Na fila do WhatsApp', 'success'],
   skipped: ['Não copiada', 'default'], failed: ['Falhou', 'error']};
 const HOURS = Array.from({length: 25}, (_, h) => h);
 
@@ -110,14 +112,24 @@ function SourceDialog({draft, onClose, onSaved, onError}: {draft: Draft | null; 
             renderInput={p => <TextField {...p} label="Canal ou grupo da sua conta" error={Boolean(dialogError)} helperText={dialogError || undefined}/>}/>}</Grid>
       <Grid item xs={12}><MultiPick label="Grupos do WhatsApp que recebem as ofertas" value={value.groups} onChange={v => set({groups: v})}
         options={groups.map(name => ({name}))} helper="Escolha um grupo cadastrado ou digite o nome exato."/></Grid>
-      <Grid item xs={6} md={3}><TextField fullWidth type="number" label="Máximo por dia em cada grupo" value={value.max_per_day}
-        onChange={e => set({max_per_day: Math.max(1, Number(e.target.value) || 1)})}/></Grid>
+      <Grid item xs={12}><TextField select fullWidth label="Como enviar" value={value.mode} onChange={e => set({mode: e.target.value as Draft['mode']})}
+        helperText={value.mode === 'daily'
+          ? 'As ofertas do dia ficam prontas e entram nos horários livres de cada grupo (janela, limite e intervalo da agenda do grupo, a mesma das campanhas), a de maior desconto primeiro. O que não couber até o fim do dia é descartado.'
+          : 'Cada oferta entra na fila assim que é lida, no ritmo abaixo. O que passar do limite ou cair fora do horário não é copiado.'}>
+        <MenuItem value="daily">Como campanha: juntar as ofertas do dia e distribuir nos grupos</MenuItem>
+        <MenuItem value="instant">Na hora: cada oferta vai para a fila assim que chega</MenuItem>
+      </TextField></Grid>
+      <Grid item xs={6} md={3}><TextField fullWidth type="number" label={value.mode === 'daily' ? 'Máximo deste canal por dia em cada grupo' : 'Máximo por dia em cada grupo'}
+        value={value.max_per_day} onChange={e => set({max_per_day: Math.max(1, Number(e.target.value) || 1)})}/></Grid>
+      {value.mode === 'instant' && <>
       <Grid item xs={6} md={3}><TextField fullWidth type="number" label="Intervalo mínimo (min)" value={value.gap_minutes}
         helperText="Mais uma variação aleatória" onChange={e => set({gap_minutes: Math.max(0, Number(e.target.value) || 0)})}/></Grid>
       <Grid item xs={6} md={3}><TextField select fullWidth label="Envia a partir de" value={value.start_hour}
         onChange={e => set({start_hour: Number(e.target.value)})}>{HOURS.slice(0, 24).map(h => <MenuItem key={h} value={h}>{h}h</MenuItem>)}</TextField></Grid>
       <Grid item xs={6} md={3}><TextField select fullWidth label="Envia até" value={value.end_hour}
-        onChange={e => set({end_hour: Number(e.target.value)})}>{HOURS.slice(1).map(h => <MenuItem key={h} value={h}>{h}h</MenuItem>)}</TextField></Grid>
+        onChange={e => set({end_hour: Number(e.target.value)})}>{HOURS.slice(1).map(h => <MenuItem key={h} value={h}>{h}h</MenuItem>)}</TextField></Grid></>}
+      {value.mode === 'daily' && <Grid item xs={12} md={9}><Alert severity="info" sx={{height: '100%'}}>Horário, limite e intervalo de cada grupo ficam em{' '}
+        <Link to="/groups">Grupos e nichos</Link>. Ofertas de campanhas, buscas e outros canais dividem a mesma agenda, sem encavalar.</Alert></Grid>}
       <Grid item xs={12} md={8}><TextField fullWidth multiline minRows={3} label="Palavras proibidas na mensagem (uma por linha)" value={value.block_words}
         onChange={e => set({block_words: e.target.value})}/></Grid>
       <Grid item xs={12} md={4}><FormControlLabel control={<Switch checked={value.active} onChange={e => set({active: e.target.checked})}/>} label="Copiando"/></Grid>
@@ -183,11 +195,14 @@ function SourcesTab() {
               <Typography variant="h6" fontWeight={700}>{s.title || s.channel}</Typography>
               <Chip size="small" label={s.kind === 'public' ? `@${s.channel}` : s.kind === 'whatsapp' ? 'WhatsApp' : 'Telegram privado'}/>
               {!s.active && <Chip size="small" label="Pausado"/>}
+              {(s.last_24h.ready ?? 0) > 0 && <Chip size="small" color="info" label={`${s.last_24h.ready} esperando horário`}/>}
               {(s.last_24h.queued ?? 0) > 0 && <Chip size="small" color="success" label={`${s.last_24h.queued} na fila (24 h)`}/>}
               {(s.last_24h.failed ?? 0) > 0 && <Chip size="small" color="error" label={`${s.last_24h.failed} falha(s)`}/>}
             </Stack>
-            <Meta items={[`Para ${s.groups.join(', ') || 'nenhum grupo'}`, `Até ${s.max_per_day}/dia por grupo`, `Intervalo ${s.gap_minutes} min`,
-              `Das ${s.start_hour}h às ${s.end_hour}h`]}/>
+            <Meta items={s.mode === 'daily'
+              ? [`Para ${s.groups.join(', ') || 'nenhum grupo'}`, 'Como campanha: agenda dos grupos', `Até ${s.max_per_day}/dia deste canal por grupo`]
+              : [`Para ${s.groups.join(', ') || 'nenhum grupo'}`, `Na hora: até ${s.max_per_day}/dia por grupo`, `Intervalo ${s.gap_minutes} min`,
+                `Das ${s.start_hour}h às ${s.end_hour}h`]}/>
             <Typography variant="body2" color={s.last_error ? 'error' : 'text.secondary'} mt={.75}>
               {s.last_error || `Lido ${timeAgo(s.last_checked_at)}${s.last_result ? `: ${s.last_result}` : ''}.`}</Typography>
           </Box>
@@ -267,13 +282,40 @@ function ItemsTab() {
   </Box>;
 }
 
+function TodayTab() {
+  const [rows, setRows] = useState<Today[] | null>(null), [error, setError] = useState('');
+  const load = useCallback(() => api.get<Today[]>('/telegram/today').then(r => { setRows(r.data); setError(''); })
+    .catch(e => setError(apiError(e, 'Não foi possível carregar a distribuição de hoje.'))), []);
+  useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, [load]);
+  const at = (iso: string | null) => iso ? new Date(iso).toLocaleString('pt-BR', {weekday: 'short', hour: '2-digit', minute: '2-digit'}) : 'sem horário livre';
+  return <Box>
+    <Feedback error={error} onRetry={load} onClose={() => setError('')}/>
+    <Loading show={rows === null && !error}/>
+    {rows?.length === 0 && <Empty text="Nenhum canal está no modo &quot;Como campanha&quot;. Edite um canal e escolha juntar as ofertas do dia."/>}
+    <Grid container spacing={2}>
+      {rows?.map(r => <Grid item xs={12} md={6} key={r.group}><Card variant="outlined"><CardContent>
+        <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={1} flexWrap="wrap">
+          <Typography variant="h6" fontWeight={700}>{r.group}</Typography>
+          <Button size="small" component={Link} to={`/queue?tab=scheduled&group=${encodeURIComponent(r.group)}`}>Ver na Fila</Button>
+        </Stack>
+        <Stack direction="row" gap={1} mt={1} flexWrap="wrap">
+          <Chip color="info" label={`${r.ready} esperando horário`}/>
+          <Chip color="success" label={`${r.queued_today} na fila hoje`}/>
+        </Stack>
+        <Meta items={[`Próximo horário livre: ${at(r.next_slot)}`, `Agenda: ${r.start_hour}h às ${r.end_hour}h, até ${r.max_per_day}/dia, a cada ${r.gap_minutes} min`,
+          `De: ${r.sources.join(', ')}`]}/>
+      </CardContent></Card></Grid>)}
+    </Grid>
+  </Box>;
+}
+
 export default function TelegramPage() {
-  const [tab, setTab] = useState<'sources' | 'items'>('sources');
+  const [tab, setTab] = useState<'sources' | 'today' | 'items'>('sources');
   return <Box>
     <PageHeader title="Copiar ofertas" description="Canais do Telegram e grupos do WhatsApp copiados para os seus grupos, com o seu link e o seu modelo."/>
     <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{mb: 2}}>
-      <Tab value="sources" label="Canais"/><Tab value="items" label="Mensagens recebidas"/>
+      <Tab value="sources" label="Canais"/><Tab value="today" label="Distribuição de hoje"/><Tab value="items" label="Mensagens recebidas"/>
     </Tabs>
-    {tab === 'sources' ? <SourcesTab/> : <ItemsTab/>}
+    {tab === 'sources' ? <SourcesTab/> : tab === 'today' ? <TodayTab/> : <ItemsTab/>}
   </Box>;
 }

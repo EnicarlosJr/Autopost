@@ -123,6 +123,7 @@ class SourceIn(BaseModel):
     start_hour: int = Field(default=8, ge=0, le=23)
     end_hour: int = Field(default=22, ge=1, le=24)
     block_words: str = Field(default="", max_length=4000)
+    mode: str = Field(default="instant", pattern="^(instant|daily)$")
 
     @model_validator(mode="after")
     def check(self):
@@ -147,7 +148,7 @@ def _source_read(s: TelegramSource, counts: dict[str, int]) -> dict:
     return {"id": s.id, "kind": s.kind, "channel": s.channel, "title": s.title, "groups": service.groups_of(s), "active": s.active,
             "max_per_day": s.max_per_day, "gap_minutes": s.gap_minutes, "start_hour": s.start_hour, "end_hour": s.end_hour,
             "block_words": s.block_words, "last_checked_at": s.last_checked_at, "last_error": s.last_error, "last_result": s.last_result or "",
-            "last_24h": counts}
+            "mode": s.mode or "instant", "last_24h": counts}
 
 
 def _own_source(db: Session, user: User, source_id: int) -> TelegramSource:
@@ -155,6 +156,13 @@ def _own_source(db: Session, user: User, source_id: int) -> TelegramSource:
     if source is None or source.owner_id != user.id:
         raise HTTPException(404, "Canal não encontrado")
     return source
+
+
+@router.get("/today")
+def today(db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Distribuição de hoje dos canais "como campanha": por grupo, quantas ofertas esperam horário,
+    quantas já entraram na fila e o próximo horário livre (agenda do grupo)."""
+    return service.daily_overview(db, user.id)
 
 
 @router.get("/sources")
@@ -169,7 +177,7 @@ def _apply(source: TelegramSource, data: SourceIn) -> None:
         source.last_message_id = 0      # canal novo: a primeira leitura só marca onde parou
         if source.id:
             source.created_at = service.now()   # grupo do WhatsApp trocado: o histórico do grupo novo fica de fora
-    for name in ("kind", "channel", "active", "max_per_day", "gap_minutes", "start_hour", "end_hour", "block_words"):
+    for name in ("kind", "channel", "active", "max_per_day", "gap_minutes", "start_hour", "end_hour", "block_words", "mode"):
         setattr(source, name, getattr(data, name))
     source.title = data.title.strip() or source.title or data.channel
     source.groups = json.dumps(data.groups, ensure_ascii=False)
@@ -311,7 +319,7 @@ def retry_items(data: ItemIds, db: Session = Depends(get_db), user: User = Depen
 def ignore_items(data: ItemIds, db: Session = Depends(get_db), user: User = Depends(require_user)):
     changed = 0
     for item in _own_items(db, user, data.ids):
-        if item.status in ("waiting", "failed"):
+        if item.status in ("waiting", "failed", "ready"):
             item.status, item.detail = "skipped", "Ignorada por você"
             changed += 1
     db.commit()

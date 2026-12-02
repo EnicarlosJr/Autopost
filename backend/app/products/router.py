@@ -162,12 +162,17 @@ def reprocess(product_id: int, db: Session = Depends(get_db)):
     return product
 
 @router.post("/{product_id}/browser-data", response_model=ProductRead)
-def apply_browser_capture(product_id: int, data: BrowserCapture, db: Session = Depends(get_db)):
-    """Aplica os dados lidos no navegador do usuário (quando a loja bloqueia o servidor)."""
+def apply_browser_capture(product_id: int, data: BrowserCapture, queue_check: bool = False, db: Session = Depends(get_db)):
+    """Aplica os dados lidos no navegador do usuário (quando a loja bloqueia o servidor).
+
+    `queue_check`: conferência antecipada da fila; se o produto esgotou, o que esperava dele vai para Falhas."""
     product = _get(db, product_id)
     if not data.title.strip() and data.price is None:
         raise HTTPException(422, "A página aberta no navegador não trouxe nome nem preço do produto")
     apply_capture(db, product, data, generate=product.status == "awaiting_browser")
+    if queue_check:
+        from app.publications.groups import fail_unavailable
+        fail_unavailable(db, product)
     db.commit(); db.refresh(product)
     return product
 

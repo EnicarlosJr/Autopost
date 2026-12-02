@@ -298,7 +298,7 @@ def _source_pubs_today(db: Session, source: TelegramSource, group: str, at: date
     day_start = at.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
     ids: list[int] = []
     for raw in db.scalars(select(TelegramItem.publication_ids).where(TelegramItem.source_id == source.id,
-                                                                    TelegramItem.status == "queued",
+                                                                    TelegramItem.status.in_(("queued", "ready")),
                                                                     TelegramItem.updated_at >= day_start)):
         ids += json.loads(raw or "[]")
     if not ids:
@@ -338,10 +338,19 @@ def queue_item(db: Session, item: TelegramItem, product: Product, rng: random.Ra
     if not groups:
         item.status, item.detail = "skipped", "O canal não tem grupo do WhatsApp de destino"
         return
+    if source.mode == "daily":
+        # Como campanha: fica pronta e entra no próximo horário livre de cada grupo (dispatch_daily).
+        item.status, item.detail = "ready", "Pronta: entra no próximo horário livre dos grupos (a melhor oferta primeiro)"
+        item.publication_ids = item.publication_ids or "[]"
+        return
     at = now()
     created, reasons = [], []
     require = approval_required(db)
+    from app.publications.groups import is_paused
     for group in groups:
+        if is_paused(db, group):
+            reasons.append(f"{group}: grupo pausado na Fila")
+            continue
         conflict = conflict_reason(db, product.id, group)
         if conflict:
             reasons.append(f"{group}: {'já está na fila' if conflict[0] == 'active' else 'enviado nas últimas 24 h'}")
@@ -399,6 +408,173 @@ def _queue_if_ready(db: Session, item: TelegramItem) -> bool:
         return False
     queue_item(db, item, product)
     return True
+
+
+# --- Modo "como campanha": distribui as ofertas do dia nos horários dos grupos ----------------------
+
+DISPATCH_AHEAD_MINUTES = 10   # a publicação é criada até 10 min antes do horário (dá tempo de gerar o meli.la)
+
+
+def _day_start(at: datetime) -> datetime:
+    return at.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+
+def _item_groups(db: Session, item: TelegramItem) -> set[str]:
+    """Grupos que já receberam (ou vão receber) esta oferta."""
+    ids = json.loads(item.publication_ids or "[]")
+    if not ids:
+        return set()
+    return set(db.scalars(select(Publication.group_name).where(Publication.id.in_(ids))))
+
+
+def _close_daily(db: Session, item: TelegramItem, reason: str) -> None:
+    """Fim do dia (ou nada mais a fazer): fica "na fila" se saiu para algum grupo, senão é descartada."""
+    done = _item_groups(db, item)
+    if done:
+        item.status = "queued"
+        item.detail = f"Na fila: {', '.join(sorted(done))}." + (f" {reason}" if reason else "")
+    else:
+        item.status, item.detail = "skipped", reason or "Não coube na agenda do dia"
+
+
+def offer_score(product: Product) -> int:
+    """Ordem da distribuição: maior desconto primeiro (empate: a mais antiga do dia sai antes)."""
+    from app.campaigns.service import discount
+    return discount(product)
+
+
+def dispatch_daily(db: Session, at: datetime | None = None) -> int:
+    """Para cada grupo de destino dos canais "daily": se o próximo horário livre do grupo (agenda do grupo,
+    a mesma das campanhas) chegou, coloca nele a melhor oferta pronta do dia que o grupo ainda não recebeu.
+    Uma por grupo por rodada; o beat roda a cada minuto."""
+    from app.searches.service import next_slots
+    at = at or now()
+    day_start = _day_start(at)
+    ready = list(db.scalars(select(TelegramItem).where(TelegramItem.status == "ready")
+                            .order_by(TelegramItem.created_at, TelegramItem.id)))
+    if not ready:
+        return 0
+    by_id = {s.id: s for s in db.scalars(select(TelegramSource).where(
+        TelegramSource.id.in_({i.source_id for i in ready})))}
+    live: list[TelegramItem] = []
+    for item in ready:
+        source = by_id[item.source_id]
+        if source.mode != "daily":
+            # O canal voltou para "na hora": entra na fila agora, no ritmo do canal.
+            product = db.get(Product, item.product_id) if item.product_id else None
+            if product is not None:
+                queue_item(db, item, product)
+            else:
+                item.status, item.detail = "waiting", ""
+        elif as_utc(item.created_at) < day_start:
+            _close_daily(db, item, "O dia acabou antes de sobrar horário nos grupos")
+        elif source.active:
+            live.append(item)
+    groups: dict[str, list[TelegramItem]] = {}
+    for item in live:
+        for group in groups_of(by_id[item.source_id]):
+            groups.setdefault(group, []).append(item)
+    require = approval_required(db)
+    created = 0
+    from app.publications.groups import is_paused
+    for group, items in groups.items():
+        if is_paused(db, group):
+            continue
+        slots = next_slots(db, group, 1, start=at)
+        if not slots or slots[0] > at + timedelta(minutes=DISPATCH_AHEAD_MINUTES):
+            continue
+        slot = slots[0]
+        best, best_key = None, None
+        per_source: dict[int, int] = {}
+        for item in items:
+            if group in _item_groups(db, item):
+                continue
+            source = by_id[item.source_id]
+            if source.id not in per_source:
+                per_source[source.id] = _source_pubs_today(db, source, group, at)[0]
+            if per_source[source.id] >= source.max_per_day:
+                continue
+            product = db.get(Product, item.product_id) if item.product_id else None
+            if product is None or product.availability == "indisponível":
+                continue
+            if conflict_reason(db, product.id, group):
+                continue
+            key = (offer_score(product), -as_utc(item.created_at).timestamp())
+            if best_key is None or key > best_key:
+                best, best_key = item, key
+        if best is None:
+            continue
+        product = db.get(Product, best.product_id)
+        publication = Publication(product_id=product.id, message=offer_text(db, product), group_name=group, approved_at=at,
+                                  scheduled_at=slot if slot > at + timedelta(minutes=1) else None)
+        publication.status = initial_status(publication, require)
+        try:
+            with db.begin_nested():
+                db.add(publication)
+                db.flush()
+        except IntegrityError:
+            continue
+        best.publication_ids = json.dumps(json.loads(best.publication_ids or "[]") + [publication.id])
+        best.updated_at = at
+        created += 1
+        _refresh_daily(db, best, by_id[best.source_id])
+    for item in live:
+        if item.status == "ready":
+            _refresh_daily(db, item, by_id[item.source_id])
+    return created
+
+
+def _refresh_daily(db: Session, item: TelegramItem, source: TelegramSource) -> None:
+    """Atualiza o resumo da oferta pronta; fecha quando todos os grupos já receberam ou não podem receber."""
+    done = _item_groups(db, item)
+    product = db.get(Product, item.product_id) if item.product_id else None
+    blocked: dict[str, str] = {}
+    pending: list[str] = []
+    for group in groups_of(source):
+        if group in done:
+            continue
+        if product is not None and (conflict := conflict_reason(db, product.id, group)):
+            blocked[group] = "já está na fila" if conflict[0] == "active" else "enviado nas últimas 24 h"
+        else:
+            pending.append(group)
+    blocked_text = "; ".join(f"{g}: {why}" for g, why in blocked.items())
+    if product is not None and product.availability == "indisponível":
+        _close_daily(db, item, "Produto esgotado ou anúncio pausado")
+    elif not pending:
+        _close_daily(db, item, f"Fora: {blocked_text}" if blocked else "")
+    else:
+        parts = [f"Esperando horário em: {', '.join(pending)}"]
+        if done:
+            parts.insert(0, f"Na fila: {', '.join(sorted(done))}")
+        if blocked:
+            parts.append(f"Fora: {blocked_text}")
+        item.detail = ". ".join(parts)[:2000]
+
+
+def daily_overview(db: Session, owner_id: int, at: datetime | None = None) -> list[dict]:
+    from app.searches.service import group_schedule, next_slots
+    at = at or now()
+    day_start = _day_start(at)
+    sources = list(db.scalars(select(TelegramSource).where(TelegramSource.owner_id == owner_id,
+                                                           TelegramSource.mode == "daily")))
+    out: dict[str, dict] = {}
+    for source in sources:
+        items = list(db.scalars(select(TelegramItem).where(TelegramItem.source_id == source.id,
+                                                           TelegramItem.created_at >= day_start)))
+        for group in groups_of(source):
+            row = out.setdefault(group, {"group": group, "ready": 0, "queued_today": 0, "sources": []})
+            row["sources"].append(source.title or source.channel)
+            for item in items:
+                if group in _item_groups(db, item):
+                    row["queued_today"] += 1
+                elif item.status == "ready":
+                    row["ready"] += 1
+    for group, row in out.items():
+        schedule = group_schedule(db, group)
+        slots = next_slots(db, group, 1, start=at)
+        row.update(next_slot=slots[0] if slots else None, max_per_day=schedule.max_per_day, gap_minutes=schedule.gap_minutes,
+                   start_hour=schedule.start_hour, end_hour=schedule.end_hour)
+    return sorted(out.values(), key=lambda r: r["group"].casefold())
 
 
 # --- Trabalho da extensão -------------------------------------------------------------------------

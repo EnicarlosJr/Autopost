@@ -18,8 +18,8 @@ from app.models.telegram import TelegramAccount, TelegramItem, TelegramSource
 from app.products.urls import normalize_product_url
 from app.publications.service import approval_required, as_utc, conflict_reason, initial_status, offer_text, price_check_minutes
 from app.telegram import client as tg
-from app.telegram.parsing import (MAX_LINKS_PER_MESSAGE, Message, blocked_word, channel_username, is_ml, is_other_store,
-                                  is_short_ml, links_in, ml_product_url, parse_public_page)
+from app.telegram.parsing import (MAX_LINKS_PER_MESSAGE, Message, blocked_word, channel_username, featured_product, is_ml,
+                                  is_other_store, is_short_ml, is_social, links_in, ml_product_url, parse_public_page)
 
 log = logging.getLogger(__name__)
 TZ = ZoneInfo("America/Sao_Paulo")
@@ -98,7 +98,18 @@ def follow_redirects(url: str, hops: int = 6) -> list[str]:
     return seen
 
 
-def resolve_link(url: str, follow=follow_redirects) -> tuple[str, str] | None:
+def fetch_social(url: str) -> str | None:
+    """Produto em destaque na página /social/ do afiliado (o Mercado Livre entrega esta página ao servidor)."""
+    try:
+        r = requests.get(url, headers={"User-Agent": UA, "Accept-Language": "pt-BR"}, timeout=15)
+    except requests.RequestException:
+        return None
+    if r.status_code != 200 or not is_social(r.url):
+        return None
+    return featured_product(r.text)
+
+
+def resolve_link(url: str, follow=follow_redirects, social=fetch_social) -> tuple[str, str] | None:
     """(endereço do produto, link para a extensão abrir). Sem o produto ainda, a extensão abre o link no Chrome.
 
     O meli.la costuma levar a uma página /social/ do afiliado, e só o navegador chega ao produto:
@@ -109,23 +120,29 @@ def resolve_link(url: str, follow=follow_redirects) -> tuple[str, str] | None:
     if is_other_store(url):
         return None
     ml_link = is_ml(url)
-    for hop in follow(url):
+    hops = [url, *follow(url)]
+    for hop in hops[1:]:
         if product := ml_product_url(hop):
             return product, product
         if is_other_store(hop):
             return None
         ml_link = ml_link or is_ml(hop)
+    # meli.la de produto leva à página /social/ do afiliado, com o produto em destaque.
+    page = next((h for h in reversed(hops) if is_social(h)), None)
+    if page and (product := social(page)):
+        return product, product
     return ("", url) if ml_link else None
 
 
-def _store_items(db: Session, source: TelegramSource, message: Message, follow=follow_redirects) -> list[TelegramItem]:
+def _store_items(db: Session, source: TelegramSource, message: Message, follow=follow_redirects,
+                 social=fetch_social) -> list[TelegramItem]:
     items = []
     ml_found = False
     word = blocked_word(message.text, source.block_words)
     for link in message.links:
         if len(items) >= MAX_LINKS_PER_MESSAGE:
             break
-        resolved = resolve_link(link, follow)
+        resolved = resolve_link(link, follow, social)
         if resolved is None:
             continue
         product_url, open_url = resolved
@@ -409,15 +426,24 @@ def next_due(db: Session, owner_id: int | None = None) -> TelegramItem | None:
     return item
 
 
-def apply_capture(db: Session, item: TelegramItem, data, rng: random.Random | None = None) -> None:
+def apply_capture(db: Session, item: TelegramItem, data, rng: random.Random | None = None, social=fetch_social) -> None:
     """A extensão abriu o link e leu o produto: cadastra (ou atualiza) e agenda nos grupos."""
     from app.products.service import apply_capture as save_capture
     from app.products.sources import marketplace_of
     url = item.product_url or ml_product_url(getattr(data, "canonical_url", "") or "") or ml_product_url(data.page_url or "")
+    if not url and is_social(data.page_url or ""):
+        # O Chrome parou na página do afiliado: o produto compartilhado é o card em destaque.
+        url = social(data.page_url)
+        if url:
+            item.product_url = url
+            item.link = url
+            item.status, item.detail = "waiting", "Produto achado na página do afiliado; lendo de novo no Chrome"
+            item.attempts = max(0, item.attempts - 1)
+            return
     if not url:
         where = getattr(data, "page_url", "") or ""
         item.status, item.detail = "skipped", ("O link abriu a vitrine do afiliado, não um produto" if "/social/" in where
-                                               else "O link não leva a uma página de produto do Mercado Livre") + (f" ({where[:120]})" if where else "")
+                                               else "O link não leva a uma página de produto do Mercado Livre") + (f" ({where[:400]})" if where else "")
         return
     item.product_url = url
     original = normalize_product_url(url)

@@ -130,6 +130,29 @@ def ml_product_url(url: str) -> str | None:
     return None
 
 
+def is_social(url: str) -> bool:
+    """Página do afiliado no Mercado Livre (/social/<nome>), para onde o meli.la leva."""
+    return bool(_ML_HOST.search(_host(url))) and urlsplit(url).path.lower().startswith("/social/")
+
+
+_CARD = re.compile(r'"metadata":\{"id":"(MLB\d+)"(?:(?!"metadata":\{).)*?"url":"([^"]+)"', re.S)
+
+
+def featured_product(page: str) -> str | None:
+    """Produto compartilhado na página /social/ do afiliado: o primeiro card depois do marcador "card-featured".
+
+    Sem o marcador (a vitrine inteira do afiliado, /lists) não há produto: devolve None em vez de adivinhar."""
+    start = (page or "").find("card-featured")
+    if start < 0:
+        return None
+    m = _CARD.search(page, start)
+    if not m:
+        return None
+    url = m.group(2).replace("\\u002F", "/").replace("\\/", "/")
+    found = ml_product_url(url if url.startswith("http") else "https://" + url)
+    return found or f"https://produto.mercadolivre.com.br/MLB-{m.group(1)[3:]}"
+
+
 # --- Filtros -----------------------------------------------------------------------------------
 
 def _plain(text: str) -> str:

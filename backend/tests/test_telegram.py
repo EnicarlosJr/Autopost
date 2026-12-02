@@ -211,3 +211,43 @@ def test_whatsapp_group_as_source(env):
     assert client.get("/api/telegram/sources").json()[0]["last_error"] == "Não encontrei a conversa"
     assert client.post(f"/api/telegram/sources/{sid}/check").json()["waiting_extension"]
     assert client.get("/api/telegram/whatsapp/due").json()["id"] == sid
+
+
+FIXTURES = __import__("pathlib").Path(__file__).parent / "fixtures"
+
+
+def test_featured_product_on_affiliate_social_page():
+    """meli.la de produto leva à página /social/ do afiliado: o produto é o card em destaque (página real, recortada)."""
+    from app.telegram.parsing import featured_product, is_social
+    page = (FIXTURES / "ml_social_featured.html").read_text(encoding="utf-8")
+    assert featured_product(page) == "https://www.mercadolivre.com.br/p/MLB15490393"      # Espremedor Mondial E-01
+    # Vitrine inteira do afiliado (sem produto compartilhado): não adivinha.
+    assert featured_product((FIXTURES / "ml_social_lists.html").read_text(encoding="utf-8")) is None
+    assert is_social("https://www.mercadolivre.com.br/social/fulano?ref=abc") and not is_social("https://www.mercadolivre.com.br/p/MLB1")
+    hops = {"https://meli.la/1Rp": ["https://www.mercadolivre.com.br/social/promotop?matt_word=x&ref=abc"]}
+    social = lambda url: featured_product(page) if "/social/" in url else None
+    assert service.resolve_link("https://meli.la/1Rp", lambda u: hops.get(u, []), social) == (
+        "https://www.mercadolivre.com.br/p/MLB15490393",) * 2
+    # Vitrine: continua indo para o Chrome.
+    assert service.resolve_link("https://meli.la/1Rp", lambda u: hops.get(u, []), lambda url: None) == ("", "https://meli.la/1Rp")
+
+
+def test_capture_on_social_page_finds_product_and_reads_again(env):
+    client, Session = env
+    sid = _source(Session)
+    with Session() as db:
+        item = TelegramItem(source_id=sid, message_id=9, link="https://meli.la/x", status="capturing", attempts=1)
+        db.add(item); db.commit()
+
+        class Data:
+            page_url = "https://www.mercadolivre.com.br/social/promotop?ref=abc"
+            canonical_url = ""
+        service.apply_capture(db, item, Data(), social=lambda url: "https://www.mercadolivre.com.br/p/MLB15490393")
+        assert item.status == "waiting" and item.link == item.product_url == "https://www.mercadolivre.com.br/p/MLB15490393"
+        assert item.attempts == 0
+        # Sem produto em destaque (vitrine): fica de fora, com o endereço completo para conferir.
+        other = TelegramItem(source_id=sid, message_id=10, link="https://meli.la/y", status="capturing", attempts=1)
+        db.add(other); db.commit()
+        service.apply_capture(db, other, Data(), social=lambda url: None)
+        assert other.status == "skipped" and other.detail.startswith("O link abriu a vitrine do afiliado")
+        assert "ref=abc" in other.detail

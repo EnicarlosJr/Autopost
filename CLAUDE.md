@@ -54,7 +54,11 @@ backend/app/
                           sugestões use/dismiss, página page.html, /api/school-visitors), public.py (páginas sem login
                           /escolas/<escola>[/<série>]: identificação por nome do aluno + turma, cookie com token)
                           e service.py (puro: catálogo, totais, render_page, render_landing, slugs)
-  workers/                celery_app.py, tasks.py
+  telegram/               canais do Telegram copiados para o WhatsApp: parsing.py (puro: página t.me/s, links, endereço
+                          limpo do produto do ML sem afiliado de ninguém, palavras proibidas), client.py (Telethon, conta do
+                          usuário só para ler privados; TELEGRAM_API_ID/HASH no .env), service.py (leitura a cada 2 min,
+                          resolve_link, ritmo plan_time, queue_item com o modelo do perfil), router.py (/api/telegram/...)
+  workers/                celery_app.py, tasks.py (telegram.poll a cada 60 s)
 backend/migrations/versions/   0001 → 0019 (0011 catálogo, 0012–0013 busca e regras da campanha,
                                0014 público do nicho, 0015 confiabilidade, 0016–0017 forma de envio,
                                0018 produto de catálogo do anúncio, 0019 padrão do perfil: #publi, selo de desconto,
@@ -68,7 +72,8 @@ backend/migrations/versions/   0001 → 0019 (0011 catálogo, 0012–0013 busca 
                                0027 automation_rules.school_refresh_times: horários das rodadas de conferência das listas,
                                0028 school_list_options.qty_auto: quantidade a comprar calculada pelo pedido da escola,
                                0029 group_schedules.niche_ids: nichos de cada grupo,
-                               0030 school_list_items.linked: itens iguais editados juntos)
+                               0030 school_list_items.linked: itens iguais editados juntos,
+                               0031 telegram_accounts/telegram_sources/telegram_items: canais do Telegram copiados)
 backend/tests/                 pytest (README diz 74 testes); fixture HTML do ML
 extension/
   background.js   service worker: recebe pedidos do painel, roda a fila automática e as buscas
@@ -77,6 +82,8 @@ extension/
                   clicando em "Compartilhar" da barra de afiliados (com novas tentativas)
   reader.js       lê nome, imagem, preços e condição ("no Pix") da página do produto
   searcher.js / search_reader.js   buscas no site do ML (patrocinados de fora, selos loja oficial/Full)
+  telegram.js     ofertas do Telegram: GET /telegram/due, abre o link (capture, sem gerar link) e devolve a leitura
+                  (/telegram/items/{id}/capture); roda antes das buscas no alarme
   schoollists.js  reconfere o preço dos produtos das listas escolares (uma leitura a cada 30 s nas rodadas de
                   `automation_rules.school_refresh_times`, padrão 6h/11h/16h de Brasília; `service.last_round`; sem gerar link)
                   e confere se o meli.la abre o produto; a busca de equivalentes fica em searcher.js (runDueSchoolSearch)
@@ -119,6 +126,7 @@ tests_e2e/        Playwright com páginas simuladas do ML e do WhatsApp (7 teste
 - **Forma de envio** (`send_mode`): `preview` (só texto; o WhatsApp monta o cartão do link) ou foto + texto (imagem 1080x1080 com legenda e marca d'água opcional). Definida por campanha, pelas Configurações para ofertas avulsas, e por publicação (`send_mode_choice`) na Fila.
 - **Listas escolares:** a página dos pais pergunta "Você tem conta no Mercado Pago?" antes da lista (`mpGate`: abas, lista e barra ficam com `.gated` até responder; até dois exemplos reais da lista com maior economia; resposta guardada no navegador; depois, faixa `.mpbar` com "Trocar resposta"). Preço de cada opção (`page_data`: `price` = cartão/outros meios, `pay_price` + `pay_kind` "pix" | "mp"): Pix vale para todos; saldo no Mercado Pago só para quem disse que tem; senão, o preço normal. `price` do produto continua sendo o preço em destaque (usado nas mensagens). Promoção com saldo no Mercado Pago na mensagem: `{condicao}` vira " com saldo no Mercado Pago (sem saldo: R$ X)" e existe `{preco_sem_mp}`; no painel, `PaymentNote` (Ui.tsx) explica nos resultados da campanha e nas sugestões/opções das listas. Quem responde "Não tenho" vê o convite "Quero ajuda pelo WhatsApp" (`service.whatsapp_link`, wa.me com a mensagem pronta; número e mensagem em Listas escolares > "Ajuda com o Mercado Pago", rota `/api/school-lists/settings/mp-help`; sem número, sem convite). Página dos pais em vermelho (`--navy` = #C62828). Produtos compartilhados: `service.shared_products` (GET `/api/school-lists/products`, tela "Produtos das listas"), POST `/products/{id}/replace` troca em todas as listas; `router._resolve_product` reaproveita o produto pelo mesmo link ou pelo mesmo código de catálogo. Na promoção do Mercado Pago, a página e a mensagem mostram "Pix ou cartão: R$ X" (`regular_price`). Turmas: etiquetas com excluir e renomear; "Editar lista" muda escola, série e ano. `availability = "indisponível"` tira a opção da página dos pais sem apagar nada. Equivalentes só sugerem (regra 9). Cupom (`products.coupon`, `option_read`/`page_data` → `coupon`): linha verde na opção do painel e na página dos pais (com 🎟️ no botão e aviso `#cupNote`), fora do total. Quantidade (`school_lists/quantity.py`, puro): `need(nome, pedido)` lê "4", "2 caixas", "4 rolos", "500 folhas", "1 kg", "uma dúzia" (embalagem pedida: um anúncio "com 6 rolos" vale 6) (medidas do nome do item são de cada unidade; "metros" e pedido sem número = None) e `plan(need, título)` diz quantas vezes comprar o anúncio e o que sobra; `service.buy_plan` usa o cálculo enquanto `qty_auto` (digitar a Qtd. a deixa manual; PATCH `qty_auto: true` volta). As sugestões (`matching.buying`/`pick`) comparam pelo custo de cumprir o pedido (`cost` = preço do cartão × `buy_qty`), inclusive o "mais barato"; kit só passa quando a escola pede várias unidades e o kit tem até o dobro.
 - **Itens iguais e opções:** `service.item_key` = nome + cor sem acento; `same_index` devolve os iguais do dono (`same` no item, com `linked`). Com `linked` (padrão), PUT/PATCH/DELETE de opção e "usar sugestão" vão para os iguais na mesma vaga (`spread_option`, `spread_removal`; a quantidade digitada de cada lista fica), e `POST /items/{id}/copy-from-same` copia do igual com mais opções. `MAX_SLOTS`: coletivo 3, individual 8; `slot_label` dá "Opção N" em tudo (nomes antigos de faixa viram "Opção N"). Página dos pais (`orcamento2:` no localStorage): nada escolhido, total começa em R$ 0, cartão `.card.picking` compacto com "Escolher opção" que abre o carrossel `.orow`/`.oc` (posição mantida ao redesenhar), escolhido mostra Trocar/Tirar do total; sem preço vai para `details.nopx`. Preço ≤ 0 = sem preço (`effective_price`, `no_price` no detalhe da lista).
+- **Telegram como fonte (`app/telegram/`):** um `TelegramSource` por canal (público por `t.me/s/<canal>`, privado por `channel:ID:HASH` da conta do dono), com grupos de destino, limite/dia por grupo, intervalo, janela e palavras proibidas. Cada link de ML vira um `TelegramItem` (waiting → capturing → queued | skipped | failed; 3 tentativas, lease de 10 min, descarta após 3 h). O texto do canal nunca é copiado (regra 1): a publicação usa `offer_text` do perfil, sai aprovada e `affiliate_url` começa no endereço limpo do produto; o meli.la é o do usuário, gerado pelo `prepareUpcoming`/`ensureAffiliateLink`. Primeira leitura do canal só marca `last_message_id`.
 - **Importar listas:** `deploy/importar-listas.py <json>` (pela API, com login; pula lista existente, `--completar`, `--ensaiar`); dados em `deploy/listas/` (CPCM 2027: 13 séries, sem livros literários).
 - **Produto:** `pending` → `processed` | `needs_review` | `awaiting_browser` (ML: a extensão completa os dados).
 - **Publicação, ativos:** `pending`, `awaiting_approval`, `approved` (Prontas), `scheduled`, `sending`, `paused`. **Finais:** `sent`, `failed`, `cancelled`.
@@ -179,7 +187,7 @@ Cuidados: o roteiro se baseia em resumos de terceiros dos Termos do ML, então o
 ## Convenções
 
 - Textos de interface, erros e comentários em PT-BR, frases curtas e diretas.
-- Toda mudança de schema vem com migração Alembic numerada (próxima: `0031_…`), idempotente (checa colunas com `inspect`, como as atuais).
+- Toda mudança de schema vem com migração Alembic numerada (próxima: `0032_…`), idempotente (checa colunas com `inspect`, como as atuais).
 - Listas da API aceitam `limit`/`offset` e devolvem `X-Total-Count`.
 - Seletores do WhatsApp só em `whatsapp.js > sendInWhatsApp`; leitura de página só em `reader.js`/`search_reader.js`.
 - Ao mudar regra de negócio: atualizar o teste correspondente e o README.

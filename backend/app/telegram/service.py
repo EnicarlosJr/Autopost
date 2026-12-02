@@ -1,0 +1,364 @@
+"""Telegram como fonte: lê os canais, acha o produto de cada link e agenda no WhatsApp com o SEU link e o SEU modelo.
+
+O texto do canal nunca é copiado: ele só serve para achar o produto (regra 1, nada é inventado). A mensagem
+enviada sai do modelo do perfil, com o #publi e o link de afiliado gerado no seu Chrome."""
+import json
+import logging
+import random
+import re
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+import requests
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from app.models.product import Product
+from app.models.publication import Publication
+from app.models.telegram import TelegramAccount, TelegramItem, TelegramSource
+from app.products.urls import normalize_product_url
+from app.publications.service import approval_required, as_utc, conflict_reason, initial_status, offer_text, price_check_minutes
+from app.telegram import client as tg
+from app.telegram.parsing import (MAX_LINKS_PER_MESSAGE, Message, blocked_word, channel_username, is_ml, is_other_store,
+                                  is_short_ml, ml_product_url, parse_public_page)
+
+log = logging.getLogger(__name__)
+TZ = ZoneInfo("America/Sao_Paulo")
+POLL_MINUTES = 2              # cada canal é lido no máximo a cada 2 min
+LEASE_MINUTES = 10            # leitura na extensão sem resposta volta para a fila
+MAX_ATTEMPTS = 3
+STALE_HOURS = 3               # oferta de Telegram mais velha que isso não é copiada
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def groups_of(source: TelegramSource) -> list[str]:
+    try:
+        return [g for g in json.loads(source.groups or "[]") if isinstance(g, str) and g.strip()]
+    except ValueError:
+        return []
+
+
+# --- Leitura dos canais ---------------------------------------------------------------------------
+
+def fetch_public(username: str) -> tuple[list[Message], str]:
+    """Página pública do canal (t.me/s/<canal>): funciona sem login para canais públicos com prévia ligada."""
+    try:
+        r = requests.get(f"https://t.me/s/{username}", headers={"User-Agent": UA, "Accept-Language": "pt-BR"}, timeout=20)
+    except requests.RequestException as exc:
+        raise tg.TelegramError(f"Não consegui abrir t.me/s/{username}: {str(exc)[:150]}") from exc
+    if r.status_code != 200 or "/s/" not in r.url:
+        raise tg.TelegramError(f"O canal @{username} não tem página pública. Se ele for privado, adicione pela sua conta do Telegram.")
+    messages = parse_public_page(r.text)
+    title = ""
+    try:
+        from bs4 import BeautifulSoup
+        node = BeautifulSoup(r.text, "html.parser").select_one(".tgme_channel_info_header_title")
+        title = node.get_text(strip=True) if node else ""
+    except Exception:
+        pass
+    if not messages and "tgme_channel_info" not in r.text:
+        raise tg.TelegramError(f"O canal @{username} não foi encontrado.")
+    return messages, title
+
+
+def read_source(db: Session, source: TelegramSource, min_id: int) -> tuple[list[Message], str]:
+    if source.kind == "private":
+        account = db.scalar(select(TelegramAccount).where(TelegramAccount.owner_id == source.owner_id))
+        if account is None or account.status != "connected" or not account.session:
+            raise tg.TelegramError("Conecte sua conta do Telegram para ler este canal privado.")
+        return tg.fetch_private(account.session, source.channel, min_id, limit=1 if not min_id else 30)
+    username = channel_username(source.channel)
+    if not username:
+        raise tg.TelegramError("Nome de canal inválido.")
+    return fetch_public(username)
+
+
+# --- Do link da mensagem ao produto ---------------------------------------------------------------
+
+def follow_redirects(url: str, hops: int = 6) -> list[str]:
+    """Endereços por onde o link passa, sem abrir a página final (o Mercado Livre bloqueia o servidor)."""
+    seen = []
+    current = url
+    for _ in range(hops):
+        if ml_product_url(current) or is_other_store(current):
+            break
+        try:
+            r = requests.get(current, headers={"User-Agent": UA}, timeout=8, allow_redirects=False, stream=True)
+            r.close()
+        except requests.RequestException:
+            break
+        location = r.headers.get("location", "")
+        if r.status_code not in (301, 302, 303, 307, 308) or not location:
+            break
+        current = requests.compat.urljoin(current, location)
+        seen.append(current)
+    return seen
+
+
+def resolve_link(url: str, follow=follow_redirects) -> tuple[str, str] | None:
+    """(endereço do produto, link para a extensão abrir). Sem o produto ainda, a extensão segue o link.
+
+    None = o link não leva ao Mercado Livre (outra loja, rede social, etc.)."""
+    if direct := ml_product_url(url):
+        return direct, direct
+    if is_other_store(url):
+        return None
+    if is_ml(url) and not is_short_ml(url):
+        return None        # página do ML que não é de produto (lista, perfil, busca)
+    last_ml = url if is_short_ml(url) else ""
+    for hop in follow(url):
+        if product := ml_product_url(hop):
+            return product, product
+        if is_other_store(hop):
+            return None
+        if is_short_ml(hop):
+            last_ml = hop
+        elif is_ml(hop):
+            return None
+    return ("", last_ml) if last_ml else None
+
+
+def _store_items(db: Session, source: TelegramSource, message: Message, follow=follow_redirects) -> list[TelegramItem]:
+    items = []
+    word = blocked_word(message.text, source.block_words)
+    for link in message.links:
+        if len(items) >= MAX_LINKS_PER_MESSAGE:
+            break
+        resolved = resolve_link(link, follow)
+        if resolved is None:
+            continue
+        product_url, open_url = resolved
+        item = TelegramItem(source_id=source.id, message_id=message.id, text=message.text[:4000], link=open_url[:2048],
+                            product_url=product_url[:2048], posted_at=message.posted_at)
+        if word:
+            item.status, item.detail = "skipped", f'Palavra bloqueada: "{word}"'
+        try:
+            with db.begin_nested():
+                db.add(item)
+                db.flush()
+        except IntegrityError:
+            continue
+        items.append(item)
+    return items
+
+
+def poll_source(db: Session, source: TelegramSource, *, follow=follow_redirects, reader=read_source) -> int:
+    """Lê as mensagens novas do canal. Na primeira leitura só marca onde parou (não copia o histórico)."""
+    source.last_checked_at = now()
+    try:
+        messages, title = reader(db, source, source.last_message_id)
+    except tg.TelegramError as exc:
+        source.last_error = str(exc)
+        return 0
+    source.last_error = ""
+    if title:
+        source.title = title[:200]
+    if not messages:
+        return 0
+    newest = max(m.id for m in messages)
+    if not source.last_message_id:
+        source.last_message_id = newest
+        return 0
+    fresh = [m for m in messages if m.id > source.last_message_id]
+    source.last_message_id = max(newest, source.last_message_id)
+    created = 0
+    for message in fresh:
+        for item in _store_items(db, source, message, follow):
+            created += 1
+            if item.status == "waiting":
+                _queue_if_ready(db, item)
+    return created
+
+
+def poll_due(db: Session, **kw) -> int:
+    limit = now() - timedelta(minutes=POLL_MINUTES)
+    rows = db.scalars(select(TelegramSource).where(TelegramSource.active.is_(True)))
+    total = 0
+    for source in rows:
+        checked = as_utc(source.last_checked_at)
+        if checked and checked > limit:
+            continue
+        total += poll_source(db, source, **kw)
+        db.commit()
+    return total
+
+
+# --- Agenda no WhatsApp --------------------------------------------------------------------------
+
+def _source_pubs_today(db: Session, source: TelegramSource, group: str, at: datetime) -> tuple[int, datetime | None]:
+    """Quantas ofertas deste canal o grupo recebeu hoje e o horário da última (enviada ou agendada)."""
+    day_start = at.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    ids: list[int] = []
+    for raw in db.scalars(select(TelegramItem.publication_ids).where(TelegramItem.source_id == source.id,
+                                                                    TelegramItem.status == "queued",
+                                                                    TelegramItem.updated_at >= day_start)):
+        ids += json.loads(raw or "[]")
+    if not ids:
+        return 0, None
+    rows = list(db.scalars(select(Publication).where(Publication.id.in_(ids), Publication.group_name == group,
+                                                     Publication.status != "cancelled")))
+    times = [as_utc(p.scheduled_at or p.created_at) for p in rows]
+    return len(rows), max(times) if times else None
+
+
+def plan_time(source: TelegramSource, count_today: int, last: datetime | None, at: datetime,
+              rng: random.Random | None = None) -> datetime | str:
+    """Horário da próxima oferta do canal no grupo, ou o motivo de não agendar."""
+    if count_today >= source.max_per_day:
+        return f"Limite de {source.max_per_day} ofertas por dia deste canal no grupo"
+    rng = rng or random
+    when = at
+    if last is not None:
+        gap = timedelta(minutes=source.gap_minutes) + timedelta(seconds=rng.randint(0, max(0, source.gap_minutes) * 20))
+        when = max(at, last + gap)
+    local = when.astimezone(TZ)
+    if local.hour < source.start_hour:
+        return f"Fora do horário (envio a partir das {source.start_hour}h)"
+    if local.hour >= source.end_hour or local.date() != at.astimezone(TZ).date():
+        return f"Fora do horário (envio até as {source.end_hour}h)"
+    return when
+
+
+def queue_item(db: Session, item: TelegramItem, product: Product, rng: random.Random | None = None) -> None:
+    """Cria as publicações do produto nos grupos do canal: aprovadas e no ritmo do canal."""
+    source = db.get(TelegramSource, item.source_id)
+    item.product_id = product.id
+    if product.availability == "indisponível":
+        item.status, item.detail = "skipped", "Produto esgotado ou anúncio pausado"
+        return
+    groups = groups_of(source)
+    if not groups:
+        item.status, item.detail = "skipped", "O canal não tem grupo do WhatsApp de destino"
+        return
+    at = now()
+    created, reasons = [], []
+    require = approval_required(db)
+    for group in groups:
+        conflict = conflict_reason(db, product.id, group)
+        if conflict:
+            reasons.append(f"{group}: {'já está na fila' if conflict[0] == 'active' else 'enviado nas últimas 24 h'}")
+            continue
+        count, last = _source_pubs_today(db, source, group, at)
+        when = plan_time(source, count, last, at, rng)
+        if isinstance(when, str):
+            reasons.append(f"{group}: {when}")
+            continue
+        publication = Publication(product_id=product.id, message=offer_text(db, product), group_name=group, approved_at=at,
+                                  scheduled_at=when if when > at + timedelta(minutes=1) else None)
+        publication.status = initial_status(publication, require)
+        try:
+            with db.begin_nested():
+                db.add(publication)
+                db.flush()
+        except IntegrityError:
+            reasons.append(f"{group}: já está na fila")
+            continue
+        created.append(publication)
+    item.publication_ids = json.dumps([p.id for p in created])
+    if created:
+        item.status = "queued"
+        parts = []
+        for p in created:
+            sched = as_utc(p.scheduled_at)
+            parts.append(f"{p.group_name} às {sched.astimezone(TZ):%H:%M}" if sched else f"{p.group_name} agora")
+        item.detail = "Na fila: " + ", ".join(parts) + (f". Fora: {'; '.join(reasons)}" if reasons else "")
+    else:
+        item.status, item.detail = "skipped", "; ".join(reasons)[:2000]
+
+
+def find_product(db: Session, url: str) -> Product | None:
+    """Produto já cadastrado com este endereço, mesmo que gravado com outro formato (com nome, parâmetros...)."""
+    original = normalize_product_url(url)
+    product = db.scalar(select(Product).where(Product.original_url == original))
+    if product is not None:
+        return product
+    code = re.search(r"MLBU?-?(\d{6,})", url)
+    if not code:
+        return None
+    for candidate in db.scalars(select(Product).where(Product.original_url.ilike(f"%{code.group(1)}%")).limit(20)):
+        if ml_product_url(candidate.original_url) == url:
+            return candidate
+    return None
+
+
+def _queue_if_ready(db: Session, item: TelegramItem) -> bool:
+    """Produto já cadastrado e lido há pouco no Chrome: agenda sem esperar nova leitura."""
+    if not item.product_url:
+        return False
+    product = find_product(db, item.product_url)
+    captured = as_utc(product.captured_at) if product else None
+    if not product or not product.title or not captured or captured < now() - timedelta(minutes=price_check_minutes()):
+        return False
+    queue_item(db, item, product)
+    return True
+
+
+# --- Trabalho da extensão -------------------------------------------------------------------------
+
+def next_due(db: Session, owner_id: int | None = None) -> TelegramItem | None:
+    """Próximo link para a extensão abrir no Chrome (o mais antigo primeiro), só dos canais do dono."""
+    at = now()
+    for item in db.scalars(select(TelegramItem).where(TelegramItem.status == "capturing",
+                                                      TelegramItem.updated_at < at - timedelta(minutes=LEASE_MINUTES))):
+        item.status = "waiting" if item.attempts < MAX_ATTEMPTS else "failed"
+        item.detail = item.detail or "A leitura no Chrome não respondeu"
+    for item in db.scalars(select(TelegramItem).where(TelegramItem.status == "waiting",
+                                                      TelegramItem.created_at < at - timedelta(hours=STALE_HOURS))):
+        item.status, item.detail = "skipped", f"Oferta com mais de {STALE_HOURS} h sem leitura no Chrome"
+    active = select(TelegramSource.id).where(TelegramSource.active.is_(True))
+    if owner_id is not None:
+        active = active.where(TelegramSource.owner_id == owner_id)
+    item = db.scalar(select(TelegramItem).where(TelegramItem.status == "waiting", TelegramItem.source_id.in_(active))
+                     .order_by(TelegramItem.created_at, TelegramItem.id).limit(1).with_for_update(skip_locked=True))
+    if item is None:
+        return None
+    item.status = "capturing"
+    item.attempts += 1
+    item.updated_at = at
+    return item
+
+
+def apply_capture(db: Session, item: TelegramItem, data, rng: random.Random | None = None) -> None:
+    """A extensão abriu o link e leu o produto: cadastra (ou atualiza) e agenda nos grupos."""
+    from app.products.service import apply_capture as save_capture
+    from app.products.sources import marketplace_of
+    url = item.product_url or ml_product_url(getattr(data, "canonical_url", "") or "") or ml_product_url(data.page_url or "")
+    if not url:
+        item.status, item.detail = "skipped", "O link não leva a uma página de produto do Mercado Livre"
+        return
+    item.product_url = url
+    original = normalize_product_url(url)
+    product = find_product(db, url)
+    if product is None:
+        # Sem link de afiliado ainda: o seu meli.la é gerado no seu Chrome antes do envio (nunca o do canal).
+        product = Product(original_url=original, affiliate_url=original, marketplace=marketplace_of(original),
+                          category="", notes="Veio do Telegram", status="processing")
+        db.add(product)
+        db.flush()
+    data.affiliate_link = ""   # nunca grava o link que a página abriu (pode ser o do outro afiliado)
+    save_capture(db, product, data)
+    if not product.title:
+        item.status, item.detail = "failed", "A página não mostrou o nome do produto"
+        return
+    queue_item(db, item, product, rng)
+
+
+def capture_failed(item: TelegramItem, error: str) -> None:
+    item.detail = error[:2000]
+    item.status = "failed" if item.attempts >= MAX_ATTEMPTS else "waiting"
+
+
+def counts_by_status(db: Session, source_ids: list[int]) -> dict[int, dict[str, int]]:
+    out: dict[int, dict[str, int]] = {}
+    if not source_ids:
+        return out
+    since = now() - timedelta(hours=24)
+    rows = db.execute(select(TelegramItem.source_id, TelegramItem.status, func.count())
+                      .where(TelegramItem.source_id.in_(source_ids), TelegramItem.created_at >= since)
+                      .group_by(TelegramItem.source_id, TelegramItem.status))
+    for sid, status, n in rows:
+        out.setdefault(sid, {})[status] = n
+    return out

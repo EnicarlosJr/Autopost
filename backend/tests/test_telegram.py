@@ -1,0 +1,167 @@
+"""Telegram como fonte: leitura do canal, link do produto sem o afiliado de lá, ritmo e agenda no WhatsApp."""
+import json
+import random
+from datetime import datetime, timedelta, timezone
+from app.models.product import Product
+from app.models.publication import Publication
+from app.models.telegram import TelegramItem, TelegramSource
+from app.telegram import service
+from app.telegram.parsing import Message, blocked_word, channel_username, links_in, ml_product_url, parse_public_page
+from tests.test_publication_flow import env  # noqa: F401  (fixture)
+
+PAGE = """
+<div class="tgme_channel_info_header_title"><span>Promos do Zé</span></div>
+<div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="promoze/101">
+  <div class="tgme_widget_message_text js-message_text">🔥 Air Fryer Mondial<br/>De R$ 499 por R$ 299<br/>
+  <a href="https://meli.la/2AbCdEf">https://meli.la/2AbCdEf</a></div>
+  <a class="tgme_widget_message_date"><time datetime="2026-12-02T13:00:00+00:00"></time></a>
+</div></div>
+<div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="promoze/102">
+  <div class="tgme_widget_message_text">Cafeteira <a href="https://www.mercadolivre.com.br/cafeteira/p/MLB123456?matt_tool=99&amp;matt_word=ze">compre</a></div>
+  <a class="tgme_widget_message_inline_button" href="https://amzn.to/xyz">Amazon</a>
+</div></div>
+"""
+
+
+def test_parse_public_page_and_links():
+    msgs = parse_public_page(PAGE)
+    assert [m.id for m in msgs] == [101, 102]
+    assert "Air Fryer Mondial\nDe R$ 499" in msgs[0].text and msgs[0].links == ["https://meli.la/2AbCdEf"]
+    assert msgs[0].posted_at == datetime(2026, 12, 2, 13, tzinfo=timezone.utc)
+    assert msgs[1].links[0].startswith("https://www.mercadolivre.com.br/cafeteira/p/MLB123456") and "https://amzn.to/xyz" in msgs[1].links
+    assert links_in("veja https://meli.la/abc. e https://meli.la/abc") == ["https://meli.la/abc"]
+    assert channel_username("https://t.me/s/promoze") == channel_username("@promoze") == "promoze"
+    assert channel_username("https://t.me/+AbcInvite") is None
+
+
+def test_product_url_drops_other_affiliate():
+    assert ml_product_url("https://www.mercadolivre.com.br/x/p/MLB123456?matt_tool=1&matt_word=ze") == "https://www.mercadolivre.com.br/p/MLB123456"
+    assert ml_product_url("https://produto.mercadolivre.com.br/MLB-3344556677-cafeteira-_JM?matt_tool=1") == "https://produto.mercadolivre.com.br/MLB-3344556677"
+    assert ml_product_url("https://www.mercadolivre.com.br/up/MLBU1234567?x=1") == "https://www.mercadolivre.com.br/up/MLBU1234567"
+    assert ml_product_url("https://mercadolivre.com/sec/1abc") is None
+    assert ml_product_url("https://lista.mercadolivre.com.br/cafeteira") is None
+    assert ml_product_url("https://amazon.com.br/dp/MLB123456") is None
+
+
+def test_resolve_link_follows_shorteners():
+    hops = {"https://bit.ly/x": ["https://meli.la/abc", "https://www.mercadolivre.com.br/a/p/MLB999999?matt_word=ze"]}
+    follow = lambda url: hops.get(url, [])
+    assert service.resolve_link("https://bit.ly/x", follow) == ("https://www.mercadolivre.com.br/p/MLB999999",) * 2
+    # Encurtado do ML que o servidor não conseguiu seguir: a extensão abre no Chrome.
+    assert service.resolve_link("https://meli.la/zzz", follow) == ("", "https://meli.la/zzz")
+    assert service.resolve_link("https://amzn.to/xyz", follow) is None
+    assert service.resolve_link("https://bit.ly/nada", follow) is None
+
+
+def test_blocked_words():
+    assert blocked_word("Relógio RÉPLICA premium", "réplica\nusado") == "réplica"
+    assert blocked_word("Relógio original", "réplica") is None
+
+
+def _source(Session, **kw):
+    with Session() as db:
+        s = TelegramSource(owner_id=1, kind="public", channel="promoze", title="Promos", groups=json.dumps(["Ofertas", "VIP"]),
+                           start_hour=0, end_hour=24, **kw)
+        db.add(s); db.commit()
+        return s.id
+
+
+def test_plan_time_respects_limits_gap_and_window():
+    s = TelegramSource(max_per_day=2, gap_minutes=15, start_hour=8, end_hour=22)
+    at = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)                       # 12h em Brasília
+    assert service.plan_time(s, 0, None, at) == at
+    later = service.plan_time(s, 1, at - timedelta(minutes=5), at, random.Random(1))
+    assert timedelta(minutes=10) <= later - at <= timedelta(minutes=15)
+    assert "Limite de 2" in service.plan_time(s, 2, None, at)
+    assert "a partir das 8h" in service.plan_time(s, 0, None, datetime(2026, 12, 2, 9, tzinfo=timezone.utc))   # 6h
+    assert "até as 22h" in service.plan_time(s, 1, datetime(2026, 12, 2, 0, 55, tzinfo=timezone.utc),
+                                             datetime(2026, 12, 2, 0, 50, tzinfo=timezone.utc))
+
+
+def test_poll_capture_and_queue_in_groups(env, monkeypatch):
+    client, Session = env
+    sid = _source(Session, block_words="réplica")
+    M = lambda mid, text: Message(mid, text, links_in(text))
+    pages = [[M(100, "antiga https://meli.la/old")],
+             [M(100, "antiga https://meli.la/old"), M(101, "Air fryer https://meli.la/abc"),
+              M(102, "Relógio réplica https://www.mercadolivre.com.br/x/p/MLB555555"), M(103, "sem link")]]
+    reader = lambda db, source, min_id: (pages.pop(0), "Promos do Zé")
+    follow = lambda url: []
+    with Session() as db:
+        s = db.get(TelegramSource, sid)
+        assert service.poll_source(db, s, reader=reader, follow=follow) == 0 and s.last_message_id == 100   # só marca onde parou
+        assert service.poll_source(db, s, reader=reader, follow=follow) == 2 and s.title == "Promos do Zé"
+        db.commit()
+    items = client.get("/api/telegram/items").json()
+    assert {i["status"] for i in items} == {"waiting", "skipped"}
+    assert next(i for i in items if i["status"] == "skipped")["detail"] == 'Palavra bloqueada: "réplica"'
+    # A extensão pega o link, abre no Chrome (o meli.la de lá leva ao produto) e devolve a leitura.
+    due = client.get("/api/telegram/due").json()
+    assert due["url"] == "https://meli.la/abc" and due["product_url"] == ""
+    assert client.get("/api/telegram/due").json() is None
+    r = client.post(f"/api/telegram/items/{due['id']}/capture", json={
+        "title": "Air Fryer Mondial 4L", "price": 299.0, "original_price": 499.0,
+        "page_url": "https://www.mercadolivre.com.br/air-fryer/p/MLB777777?matt_tool=123&matt_word=ze",
+        "affiliate_link": "https://meli.la/abc"})
+    assert r.status_code == 200 and r.json()["status"] == "queued", r.json()
+    with Session() as db:
+        product = db.get(Product, r.json()["product_id"])
+        assert product.original_url == "https://www.mercadolivre.com.br/p/MLB777777"
+        assert "meli.la" not in product.affiliate_url and "matt_word" not in product.affiliate_url   # nunca o link de lá
+        pubs = db.query(Publication).filter(Publication.product_id == product.id).all()
+        assert sorted(p.group_name for p in pubs) == ["Ofertas", "VIP"]
+        assert all(p.approved_at and p.status in ("approved", "scheduled") for p in pubs)
+        assert "Air Fryer Mondial 4L" in pubs[0].message and "réplica" not in pubs[0].message   # texto do SEU modelo
+    # O mesmo produto chega de novo: não duplica no grupo.
+    with Session() as db:
+        item = TelegramItem(source_id=sid, message_id=200, link="https://www.mercadolivre.com.br/p/MLB777777",
+                            product_url="https://www.mercadolivre.com.br/p/MLB777777", status="waiting")
+        db.add(item); db.commit()
+        db.query(Product).filter(Product.id == r.json()["product_id"]).update({"captured_at": datetime.now(timezone.utc)})
+        db.commit()
+        assert service._queue_if_ready(db, item) and item.status == "skipped" and "já está na fila" in item.detail
+
+
+def test_gap_between_offers_of_same_channel(env):
+    client, Session = env
+    sid = _source(Session, gap_minutes=20)
+    with Session() as db:
+        p1 = Product(original_url="https://www.mercadolivre.com.br/p/MLB100001", affiliate_url="x", title="Um", price=10)
+        p2 = Product(original_url="https://www.mercadolivre.com.br/p/MLB100002", affiliate_url="x", title="Dois", price=10)
+        db.add_all([p1, p2]); db.commit()
+        i1 = TelegramItem(source_id=sid, message_id=1, link="a", status="capturing")
+        i2 = TelegramItem(source_id=sid, message_id=2, link="b", status="capturing")
+        db.add_all([i1, i2]); db.commit()
+        service.queue_item(db, i1, p1, random.Random(3)); db.commit()
+        service.queue_item(db, i2, p2, random.Random(3)); db.commit()
+        first = db.query(Publication).filter(Publication.product_id == p1.id, Publication.group_name == "Ofertas").one()
+        second = db.query(Publication).filter(Publication.product_id == p2.id, Publication.group_name == "Ofertas").one()
+        assert first.scheduled_at is None and first.status == "approved"
+        assert second.status == "scheduled"
+        gap = service.as_utc(second.scheduled_at) - service.as_utc(first.created_at)
+        assert timedelta(minutes=19) < gap < timedelta(minutes=28)
+
+
+def test_failures_retry_and_sources_api(env, monkeypatch):
+    client, Session = env
+    monkeypatch.setattr(service, "fetch_public", lambda name: ([Message(50, "oi")], "Canal Teste"))
+    r = client.post("/api/telegram/sources", json={"channel": "https://t.me/s/canalteste", "groups": ["Ofertas", "Ofertas"]})
+    assert r.status_code == 201 and r.json()["channel"] == "canalteste" and r.json()["groups"] == ["Ofertas"]
+    assert r.json()["title"] == "Canal Teste"
+    assert client.post("/api/telegram/sources", json={"channel": "@canalteste"}).status_code == 409
+    assert client.post("/api/telegram/sources", json={"channel": "x", "start_hour": 10, "end_hour": 9}).status_code == 422
+    sid = r.json()["id"]
+    with Session() as db:
+        db.add(TelegramItem(source_id=sid, message_id=51, link="https://meli.la/q")); db.commit()
+    due = client.get("/api/telegram/due").json()
+    for attempt in range(3):
+        assert client.post(f"/api/telegram/items/{due['id']}/failed", json={"error": "página lenta"}).status_code == 200
+        due = client.get("/api/telegram/due").json() if attempt < 2 else None
+    item = client.get("/api/telegram/items?status=failed").json()[0]
+    assert item["attempts"] == 3 and item["detail"] == "página lenta"
+    assert client.post("/api/telegram/items/retry", json={"ids": [item["id"]]}).json() == {"updated": 1}
+    assert client.get("/api/telegram/due").json()["id"] == item["id"]
+    assert client.get("/api/telegram/sources").json()[0]["last_24h"] == {"capturing": 1}
+    assert client.get("/api/telegram/account").json()["status"] == "none"
+    assert client.delete(f"/api/telegram/sources/{sid}").status_code == 204
+    assert client.get("/api/telegram/items").json() == []

@@ -23,6 +23,8 @@ celery_app.conf.update(
     task_time_limit=180,
     beat_schedule={
         "release-scheduled-publications": {"task": "publications.release_due", "schedule": 30.0},
+        # Canais do Telegram copiados para o WhatsApp (cada canal é lido no máximo a cada 2 min).
+        "poll-telegram": {"task": "telegram.poll", "schedule": 60.0},
         "recover-stuck-items": {"task": "maintenance.recover_stuck", "schedule": 120.0},
         "cleanup-old-logs": {"task": "maintenance.cleanup_logs", "schedule": crontab(hour=4, minute=17)},
         # Atualiza o catálogo de categorias do Mercado Livre uma vez por semana (se o servidor tiver acesso).

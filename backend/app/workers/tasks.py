@@ -165,3 +165,16 @@ def refresh_ml_categories():
         return result
     finally:
         db.close()
+
+
+@celery_app.task(name="telegram.poll")
+def poll_telegram():
+    """Lê as mensagens novas dos canais do Telegram e agenda as ofertas no WhatsApp."""
+    from app.telegram.service import poll_due
+    db = SessionLocal()
+    try:
+        created = poll_due(db)
+        db.commit()
+        return {"created": created}
+    finally:
+        db.close()

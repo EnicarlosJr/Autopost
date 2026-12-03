@@ -12,6 +12,7 @@ import {DeleteIcon, ExpandIcon, SearchIcon} from '../components/Icons';
 import {display, tokens} from '../theme';
 import type {Niche} from '../types/catalog';
 import ProfilePage from './ProfilePage';
+import LandingPages from '../components/LandingPages';
 import {runSearches} from '../services/sender';
 
 type Group = GroupSchedule & {categories: string[]; active: boolean; ml_categories?: OfficialCategory[]};
@@ -76,7 +77,7 @@ function GroupEditor({group, options, niches, onSave, onRename, onRemove}: {grou
 
 export default function GroupsPage() {
   const [params, setParams] = useSearchParams(); const navigate = useNavigate();
-  const tab = params.get('tab') === 'niches' ? 'niches' : 'groups';
+  const tab = params.get('tab') === 'niches' ? 'niches' : params.get('tab') === 'pages' ? 'pages' : 'groups';
   const [niches, setNiches] = useState<Niche[]>([]), [searching, setSearching] = useState('');
   const [groups, setGroups] = useState<Group[]>([]), [options, setOptions] = useState<{name: string; count?: number}[]>([]);
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState('');
@@ -165,8 +166,9 @@ export default function GroupsPage() {
     <Tabs value={tab} onChange={(_, v) => setParams(v === 'groups' ? {} : {tab: v})} sx={{mb: 2.5, borderBottom: 1, borderColor: 'divider'}}>
       <Tab value="groups" label={`Grupos${groups.length ? ` (${groups.length})` : ''}`}/>
       <Tab value="niches" label={`Nichos${niches.length ? ` (${niches.length})` : ''}`}/>
+      <Tab value="pages" label="Páginas dos grupos"/>
     </Tabs>
-    {tab === 'niches' ? <ProfilePage mode="niches" groupsOf={groupsOf}/> : <>
+    {tab === 'niches' ? <ProfilePage mode="niches" groupsOf={groupsOf}/> : tab === 'pages' ? <LandingPages/> : <>
     {sets.length > 0 && <Card sx={{p: 2, mb: 3}}>
       <Typography sx={{fontFamily: display, fontWeight: 700, fontSize: 16.5}} mb={1}>Conjuntos de grupos</Typography>
       <Stack gap={1}>{sets.map(s =>

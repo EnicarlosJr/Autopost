@@ -21,6 +21,8 @@ from app.catalog.router import niches_router, router as catalog_router
 from app.radar.router import router as radar_router
 from app.telegram.router import router as telegram_router
 from app.school_lists.public import router as school_public_router
+from app.landing.public import router as landing_public_router
+from app.landing.router import router as landing_router
 from app.school_lists.router import router as school_lists_router, searches_router as school_searches_router, visitors_router as school_visitors_router
 
 MEDIA_DIR = Path(os.getenv("MEDIA_DIR", "storage/products"))
@@ -91,8 +93,11 @@ app.include_router(school_visitors_router, dependencies=protected)
 app.include_router(school_searches_router, dependencies=protected)
 app.include_router(radar_router, dependencies=protected)
 app.include_router(telegram_router, dependencies=protected)
+app.include_router(landing_router, dependencies=protected)
 # Páginas públicas para os pais (sem login): /escolas/<escola> e /escolas/<escola>/<série>.
 app.include_router(school_public_router)
+# Páginas de grupo (sem login): /grupo/<slug>/, com Pixel e API de Conversões da Meta.
+app.include_router(landing_public_router)
 
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/media/products", StaticFiles(directory=str(MEDIA_DIR)), name="product-media")

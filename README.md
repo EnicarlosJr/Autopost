@@ -109,6 +109,20 @@ Em **Copiar ofertas**, adicione canais do Telegram ou grupos do WhatsApp e escol
 
 As publicações saem **já aprovadas** (envio automático): o envio segue a fila e o intervalo da extensão. Em **Mensagens recebidas** dá para ver a situação de cada oferta e, em massa, **Tentar de novo** ou **Ignorar**.
 
+## Páginas dos grupos (landing page com Pixel e API de Conversões da Meta)
+
+Em **Grupos e nichos > Páginas dos grupos**, cada grupo pode ter a sua página no ar pelo próprio Autopost, em `https://<PUBLIC_DOMAIN>/grupo/<endereço>/` (no computador: `http://localhost:8000/grupo/<endereço>/`). A página do BASE92 Casa está em `deploy/paginas/BASE92_Casa_site.zip`.
+
+1. **Nova página:** envie a pasta do site compactada em `.zip` (index.html + imagens + vídeo, até 40 MB), escolha o endereço (ex.: `casa`) e o grupo. O convite do grupo é lido do `chat.whatsapp.com/...` da página (ou digite outro). Os arquivos ficam no banco (entram no backup diário). Para trocar o site, **Editar > Enviar nova versão do site**.
+2. **Meta:** informe o **ID do Pixel** (Gerenciador de Eventos > Fontes de dados) e o **token da API de Conversões** (no mesmo lugar: Configurações > API de Conversões > Gerar token de acesso). O token fica só no servidor e nunca volta pela API.
+3. **O que é medido:**
+   - **Visita** (`PageView`): pelo Pixel no navegador e pela API de Conversões no servidor, com o mesmo `event_id` (a Meta conta uma vez só).
+   - **Clique em entrar no grupo** (`Lead`, ou outro evento padrão à sua escolha): todo link da página para `chat.whatsapp.com`, `wa.me` ou com a classe `js-link` passa por `/grupo/<endereço>/entrar`. O Pixel dispara o evento, o servidor registra o clique, manda o mesmo evento pela API de Conversões e abre o convite.
+   - A entrada de fato no grupo o WhatsApp não informa a ninguém: a conversão medida é o toque em "Entrar no grupo".
+4. **Números:** visitas, cliques e taxa de conversão por dia e por origem (`utm_source` e `utm_campaign`), e quantos cliques vieram de anúncio da Meta (`fbclid`). Use links com UTM fora dos anúncios: `…/grupo/casa/?utm_source=instagram&utm_campaign=bio`.
+5. **Testar:** preencha o **código de teste** (Gerenciador de Eventos > Testar eventos), clique em **Testar Meta** e abra a página: os eventos aparecem lá na hora. Apague o código depois; com ele, os eventos não contam nos relatórios.
+6. **LGPD:** nada de nome, telefone ou IP é guardado no Autopost. Para a Meta vão só os dados técnicos do navegador (IP, navegador e os cookies `_fbp`/`_fbc`), como em qualquer Pixel.
+
 ## Grupos e nichos, Meu perfil: categorias oficiais
 
 - **Categorias do Mercado Livre:** catálogo oficial (cerca de 12 mil categorias), com nomes e IDs exatamente como a API informa. Clique em **Atualizar categorias do Mercado Livre**: o servidor tenta baixar direto e, se o Mercado Livre bloquear, a extensão baixa pelo seu Chrome (cerca de 30 MB). O servidor também tenta atualizar sozinho toda segunda de manhã. Categorias que somem da API ficam inativas, nada é apagado.

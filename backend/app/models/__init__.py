@@ -7,3 +7,4 @@ from app.models.campaign import Campaign, CampaignProduct, CampaignSearch, Campa
 from app.models.catalog import FavoriteCategory, MlCategory, Niche, NicheCategory
 from app.models.school import SchoolList, SchoolListItem, SchoolItemSearch, SchoolListOption, SchoolVisitor
 from app.models.telegram import TelegramAccount, TelegramItem, TelegramSource
+from app.models.landing import LandingEvent, LandingFile, LandingPage

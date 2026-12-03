@@ -1,11 +1,13 @@
 """Rotas do Telegram: conta (canais privados), canais copiados, mensagens recebidas e o trabalho da extensão."""
 import json
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.core.deps import require_user
 from app.database.session import get_db
+from app.models.publication import Publication
 from app.models.telegram import TelegramAccount, TelegramItem, TelegramSource
 from app.models.user import User
 from app.schemas.product import BrowserCapture
@@ -144,8 +146,24 @@ class SourceIn(BaseModel):
         return self
 
 
+def _late_minutes(s: TelegramSource) -> int | None:
+    """Minutos sem leitura além do esperado (None = em dia ou pausado). Grupo do WhatsApp: a cada 5 min
+    pela extensão; canal do Telegram: a cada 2 min pelo servidor."""
+    if not s.active:
+        return None
+    history = service.read_history(s)
+    last = service.as_utc(datetime.fromisoformat(history[0]["at"])) if history else service.as_utc(s.created_at)
+    if last is None:
+        return None
+    allowed = 15 if s.kind == "whatsapp" else 10
+    minutes = int((service.now() - last).total_seconds() // 60)
+    return minutes if minutes > allowed else None
+
+
 def _source_read(s: TelegramSource, counts: dict[str, int]) -> dict:
-    return {"id": s.id, "kind": s.kind, "channel": s.channel, "title": s.title, "groups": service.groups_of(s), "active": s.active,
+    history = service.read_history(s)
+    return {"read_log": history, "last_read_at": history[0]["at"] if history else None, "late_minutes": _late_minutes(s),
+            "id": s.id, "kind": s.kind, "channel": s.channel, "title": s.title, "groups": service.groups_of(s), "active": s.active,
             "max_per_day": s.max_per_day, "gap_minutes": s.gap_minutes, "start_hour": s.start_hour, "end_hour": s.end_hour,
             "block_words": s.block_words, "last_checked_at": s.last_checked_at, "last_error": s.last_error, "last_result": s.last_result or "",
             "mode": s.mode or "instant", "last_24h": counts}
@@ -225,7 +243,7 @@ def check_now(source_id: int, db: Session = Depends(get_db), user: User = Depend
         return {"created": 0, "error": "", "waiting_extension": True}
     created = service.poll_source(db, source)
     db.commit()
-    return {"created": created, "error": source.last_error}
+    return {"created": created, "error": source.last_error, "result": source.last_result}
 
 
 class WaMessage(BaseModel):
@@ -241,9 +259,9 @@ class WaRead(BaseModel):
 
 
 @router.get("/whatsapp/due")
-def whatsapp_due(db: Session = Depends(get_db), user: User = Depends(require_user)):
-    """Próximo grupo do WhatsApp de origem para a extensão ler (ou null)."""
-    source = service.whatsapp_due(db, user.id)
+def whatsapp_due(source: int | None = None, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Próximo grupo do WhatsApp de origem para a extensão ler (ou null). `source` = "Ler agora" deste grupo."""
+    source = service.whatsapp_due(db, user.id, source)
     if source is None:
         return None
     db.commit()
@@ -257,18 +275,20 @@ def whatsapp_messages(source_id: int, data: WaRead, db: Session = Depends(get_db
     if source.kind != "whatsapp":
         raise HTTPException(409, "Este canal não é um grupo do WhatsApp")
     if data.error:
-        source.last_error = data.error
+        service.log_read(source, data.error, ok=False)
         db.commit()
-        return {"created": 0}
+        return {"created": 0, "ok": False, "result": data.error}
     created = service.ingest_whatsapp(db, source, [m.model_dump() for m in data.messages])
     db.commit()
-    return {"created": created}
+    return {"created": created, "ok": True, "result": source.last_result}
 
 
 # --- Mensagens recebidas -------------------------------------------------------------------------
 
-def _item_read(i: TelegramItem, titles: dict[int, str]) -> dict:
-    return {"id": i.id, "source_id": i.source_id, "source": titles.get(i.source_id, ""), "message_id": i.message_id,
+def _item_read(i: TelegramItem, titles: dict[int, str], pubs: dict[int, tuple[str, str, object]] | None = None) -> dict:
+    ids = json.loads(i.publication_ids or "[]")
+    sent_to = [{"group": pubs[p][0], "status": pubs[p][1], "at": pubs[p][2], "publication_id": p} for p in ids if pubs and p in pubs]
+    return {"sent_to": sent_to, "id": i.id, "source_id": i.source_id, "source": titles.get(i.source_id, ""), "message_id": i.message_id,
             "text": i.text, "link": i.link, "product_url": i.product_url, "status": i.status, "detail": i.detail,
             "attempts": i.attempts, "product_id": i.product_id, "publication_ids": json.loads(i.publication_ids or "[]"),
             "posted_at": i.posted_at, "created_at": i.created_at}
@@ -279,19 +299,30 @@ def _own_ids(db: Session, user: User) -> list[int]:
 
 
 @router.get("/items")
-def list_items(response: Response, source: int | None = None, status: str | None = None,
-               limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
+def list_items(response: Response, source: int | None = None, status: str | None = None, group: str | None = None,
+               today: bool = False, limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
                db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Mensagens recebidas. `group` = só as dos canais que mandam para esse grupo; `today` = só as de hoje."""
     own = _own_ids(db, user)
+    if group:
+        wanted = group.strip().casefold()
+        own = [s.id for s in db.scalars(select(TelegramSource).where(TelegramSource.id.in_(own)))
+               if any(g.casefold() == wanted for g in service.groups_of(s))]
     stmt = select(TelegramItem).where(TelegramItem.source_id.in_(own))
+    if today:
+        stmt = stmt.where(TelegramItem.created_at >= service.day_start(service.now()))
     if source:
         stmt = stmt.where(TelegramItem.source_id == source)
     if status:
         stmt = stmt.where(TelegramItem.status.in_(status.split(",")))
     response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.subquery())))
-    rows = db.scalars(stmt.order_by(TelegramItem.created_at.desc(), TelegramItem.id.desc()).offset(offset).limit(limit))
+    rows = list(db.scalars(stmt.order_by(TelegramItem.created_at.desc(), TelegramItem.id.desc()).offset(offset).limit(limit)))
     titles = dict(db.execute(select(TelegramSource.id, TelegramSource.title).where(TelegramSource.id.in_(own))).all())
-    return [_item_read(i, titles) for i in rows]
+    pub_ids = {p for i in rows for p in json.loads(i.publication_ids or "[]")}
+    pubs = {pid: (g, st, at) for pid, g, st, at in db.execute(
+        select(Publication.id, Publication.group_name, Publication.status, func.coalesce(Publication.sent_at, Publication.scheduled_at))
+        .where(Publication.id.in_(pub_ids)))} if pub_ids else {}
+    return [_item_read(i, titles, pubs) for i in rows]
 
 
 class ItemIds(BaseModel):

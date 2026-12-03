@@ -3,7 +3,7 @@ import {Link} from 'react-router-dom';
 import {Alert, Autocomplete, Box, Button, Card, CardContent, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
   Grid, MenuItem, Stack, Switch, Tab, Tabs, TextField, Typography} from '@mui/material';
 import {api, apiError, getPage} from '../services/api';
-import {extensionStatus} from '../services/sender';
+import {extensionStatus, readWhatsAppGroup} from '../services/sender';
 import {timeAgo} from '../labels';
 import {Empty, Feedback, LoadMore, Loading} from '../components/Feedback';
 import {Meta, PageHeader} from '../components/Ui';
@@ -15,12 +15,15 @@ type Account = {configured: boolean; status: 'none' | 'code_sent' | 'password' |
 type Dialog_ = {peer: string; title: string; username: string; broadcast: boolean};
 type Source = {id: number; kind: 'public' | 'private' | 'whatsapp'; channel: string; title: string; groups: string[]; active: boolean; max_per_day: number;
   gap_minutes: number; start_hour: number; end_hour: number; block_words: string; last_checked_at: string | null; last_error: string; last_result: string;
-  last_24h: Record<string, number>; mode: 'instant' | 'daily'};
-type Today = {group: string; ready: number; queued_today: number; sources: string[]; next_slot: string | null; max_per_day: number;
+  last_24h: Record<string, number>; mode: 'instant' | 'daily'; read_log: ReadEntry[]; last_read_at: string | null; late_minutes: number | null};
+type ReadEntry = {at: string; ok: boolean; text: string};
+type Today = {group: string; received: number; ready: number; queued_today: number; reading: number; skipped: number; failed: number;
+  sources: {id: number; title: string; kind: string; mode: string; active: boolean}[]; daily: boolean; next_slot: string | null; max_per_day: number;
   gap_minutes: number; start_hour: number; end_hour: number};
+type SentTo = {group: string; status: string; at: string | null; publication_id: number};
 type Item = {id: number; source_id: number; source: string; text: string; link: string; product_url: string; status: string; detail: string;
-  attempts: number; product_id: number | null; publication_ids: number[]; created_at: string};
-type Draft = Omit<Source, 'id' | 'last_checked_at' | 'last_error' | 'last_result' | 'last_24h'> & {id?: number};
+  attempts: number; product_id: number | null; publication_ids: number[]; sent_to: SentTo[]; created_at: string};
+type Draft = Omit<Source, 'id' | 'last_checked_at' | 'last_error' | 'last_result' | 'last_24h' | 'read_log' | 'last_read_at' | 'late_minutes'> & {id?: number};
 
 const EMPTY: Draft = {kind: 'public', channel: '', title: '', groups: [], active: true, max_per_day: 20, gap_minutes: 15, start_hour: 8, end_hour: 22,
   block_words: 'réplica\nusado\nrecondicionado', mode: 'daily'};
@@ -28,6 +31,30 @@ const STATUS: Record<string, [string, 'default' | 'success' | 'warning' | 'error
   waiting: ['Esperando leitura', 'info'], capturing: ['Lendo no Chrome', 'info'], ready: ['Esperando horário do grupo', 'info'], queued: ['Na fila do WhatsApp', 'success'],
   skipped: ['Não copiada', 'default'], failed: ['Falhou', 'error']};
 const HOURS = Array.from({length: 25}, (_, h) => h);
+const PUB_STATUS: Record<string, [string, 'default' | 'success' | 'warning' | 'error' | 'info']> = {
+  sent: ['enviada', 'success'], scheduled: ['agendada', 'info'], approved: ['pronta', 'info'], pending: ['na fila', 'info'],
+  awaiting_approval: ['esperando aprovação', 'warning'], sending: ['enviando', 'info'], paused: ['pausada', 'warning'],
+  failed: ['falhou', 'error'], cancelled: ['cancelada', 'default']};
+const clock = (iso: string | null) => iso ? new Date(iso).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '';
+
+/** Confirmação de cada leitura: quando rodou e o que achou (ou o erro). */
+function ReadLog({source}: {source: Source}) {
+  const [open, setOpen] = useState(false);
+  const late = source.late_minutes;
+  return <Box mt={.75}>
+    {late != null && <Alert severity="warning" sx={{mb: 1}}>{source.kind === 'whatsapp'
+      ? `Sem leitura há ${late} min (o normal é a cada 5 min). Confira se o Chrome está aberto com a extensão do Autopost e o WhatsApp Web, ou clique em "Ler agora".`
+      : `Sem leitura há ${late} min (o normal é a cada 2 min). Confira se o servidor está no ar.`}</Alert>}
+    <Typography variant="body2" color={source.last_error ? 'error' : 'text.secondary'}>
+      {source.last_error ? `Última leitura falhou ${timeAgo(source.read_log[0]?.at ?? source.last_checked_at)}: ${source.last_error}`
+        : `Lido ${timeAgo(source.last_read_at)}${source.last_result ? `: ${source.last_result}` : ''}.`}
+      {source.read_log.length > 0 && <Button size="small" sx={{ml: 1}} onClick={() => setOpen(!open)}>
+        {open ? 'Esconder leituras' : `Ver últimas ${source.read_log.length} leituras`}</Button>}</Typography>
+    {open && <Box component="ul" sx={{m: 0, mt: .5, pl: 2.5}}>
+      {source.read_log.map((e, n) => <Typography component="li" key={n} variant="body2" color={e.ok ? 'text.secondary' : 'error'}>
+        <b>{clock(e.at)}</b> {e.ok ? '✓' : '✗'} {e.text}</Typography>)}</Box>}
+  </Box>;
+}
 
 function AccountCard({onChange}: {onChange: () => void}) {
   const [account, setAccount] = useState<Account | null>(null), [phone, setPhone] = useState(''), [code, setCode] = useState('');
@@ -156,16 +183,32 @@ function SourcesTab() {
   }, []);
   useEffect(() => { load(); extensionStatus().then(s => setExtension(Boolean(s))); const t = setInterval(load, 20000); return () => clearInterval(t); }, [load]);
   const body = (s: Source, patch: Partial<Draft> = {}) => {
-    const {id, last_checked_at, last_error, last_result, last_24h, ...rest} = s; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const {id, last_checked_at, last_error, last_result, last_24h, read_log, last_read_at, late_minutes, ...rest} = s; // eslint-disable-line @typescript-eslint/no-unused-vars
     return {...rest, ...patch};
   };
+  const [readingId, setReadingId] = useState<number | null>(null);
   const check = async (s: Source) => {
     setError(''); setNotice('');
+    if (s.kind === 'whatsapp') {
+      // A extensão lê o grupo agora e devolve o resultado: a confirmação aparece aqui mesmo.
+      setReadingId(s.id);
+      try {
+        const r = await readWhatsAppGroup(s.id);
+        if (r.read && r.ok) setNotice(`"${s.title}" lido agora: ${r.result}.`);
+        else if (r.read) setError(`"${s.title}": a leitura falhou. ${r.result || ''}`);
+        else setError(r.error || `"${s.title}" não foi lido agora. Tente de novo em alguns segundos.`);
+      } catch (e) {
+        // Sem a extensão neste navegador: pede a leitura e a extensão do outro computador lê em até 30 s.
+        await api.post(`/telegram/sources/${s.id}/check`).catch(() => {});
+        setNotice(`${(e as Error).message} Pedi a leitura: a extensão (onde estiver aberta) lê "${s.title}" em até 30 segundos.`);
+      } finally { setReadingId(null); }
+      load(); return;
+    }
     try {
       const {data} = await api.post<{created: number; error: string; waiting_extension?: boolean}>(`/telegram/sources/${s.id}/check`);
       if (data.error) setError(data.error);
       else if (data.waiting_extension) setNotice(`"${s.title}": a extensão abre o grupo no WhatsApp Web em até 30 segundos.`);
-      else setNotice(`"${s.title}": ${data.created} oferta(s) nova(s).`);
+      else setNotice(`"${s.title}" lido agora: ${(data as {result?: string}).result || `${data.created} oferta(s) nova(s)`}.`);
     } catch (e) { setError(apiError(e, 'Não foi possível ler o canal.')); }
     load();
   };
@@ -173,6 +216,10 @@ function SourcesTab() {
   const bulk = async (kind: 'on' | 'off' | 'delete') => {
     if (kind === 'delete' && !await confirm.ask(`Excluir ${chosen.length} canal(is)?`,
       'O histórico das mensagens recebidas desses canais é apagado. As publicações já criadas continuam na Fila.', 'Excluir canais')) return;
+    if (kind === 'off' && !await confirm.ask(`Pausar ${chosen.length} canal(is)?`,
+      'Eles param de ser lidos e nada novo deles vai para os grupos. O que já está na Fila continua.', 'Pausar a cópia')) return;
+    if (kind === 'on' && !await confirm.ask(`Ativar ${chosen.length} canal(is)?`,
+      'A leitura volta e as ofertas novas vão para os grupos de destino. As mensagens do período pausado ficam de fora.', 'Ativar a cópia')) return;
     const r = await eachItem(chosen, s => kind === 'delete' ? api.delete(`/telegram/sources/${s.id}`) : api.put(`/telegram/sources/${s.id}`, body(s, {active: kind === 'on'})));
     setNotice(`${r.ok} canal(is) ${kind === 'delete' ? 'excluído(s)' : kind === 'on' ? 'ativado(s)' : 'pausado(s)'}.${r.failed ? ` ${r.failed} falharam.` : ''}`);
     sel.clear(); load();
@@ -203,11 +250,11 @@ function SourcesTab() {
               ? [`Para ${s.groups.join(', ') || 'nenhum grupo'}`, 'Como campanha: agenda dos grupos', `Até ${s.max_per_day}/dia deste canal por grupo`]
               : [`Para ${s.groups.join(', ') || 'nenhum grupo'}`, `Na hora: até ${s.max_per_day}/dia por grupo`, `Intervalo ${s.gap_minutes} min`,
                 `Das ${s.start_hour}h às ${s.end_hour}h`]}/>
-            <Typography variant="body2" color={s.last_error ? 'error' : 'text.secondary'} mt={.75}>
-              {s.last_error || `Lido ${timeAgo(s.last_checked_at)}${s.last_result ? `: ${s.last_result}` : ''}.`}</Typography>
+            <ReadLog source={s}/>
           </Box>
           <Stack direction="row" spacing={1} alignItems="flex-start" flexWrap="wrap" useFlexGap>
-            <Button size="small" variant="outlined" disabled={!s.active} onClick={() => check(s)}>Ler agora</Button>
+            <Button size="small" variant="outlined" disabled={!s.active || readingId !== null} onClick={() => check(s)}>
+              {readingId === s.id ? 'Lendo o grupo…' : 'Ler agora'}</Button>
             <Button size="small" onClick={() => setDraft({...body(s), id: s.id})}>Editar</Button>
           </Stack>
         </Stack>
@@ -223,20 +270,26 @@ function SourcesTab() {
   </Box>;
 }
 
-function ItemsTab() {
+function ItemsList({group}: {group: string}) {
   const [items, setItems] = useState<Item[]>([]), [total, setTotal] = useState(0), [status, setStatus] = useState('');
+  const [today, setToday] = useState(true);
   const [loading, setLoading] = useState(true), [more, setMore] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const sel = useSelection();
-  const params = {status: status || undefined};
+  const sel = useSelection(); const confirm = useConfirm();
+  const params = {status: status || undefined, group: group || undefined, today: today || undefined};
   const load = useCallback(async (offset = 0) => {
     try {
-      const page = await getPage<Item>('/telegram/items', {status: status || undefined, limit: 50, offset});
+      const page = await getPage<Item>('/telegram/items', {status: status || undefined, group: group || undefined, today: today || undefined, limit: 50, offset});
       setItems(old => offset ? [...old, ...page.items] : page.items); setTotal(page.total); setError('');
     } catch (e) { setError(apiError(e, 'Não foi possível carregar as mensagens.')); }
     finally { setLoading(false); setMore(false); }
-  }, [status]);
+  }, [status, group, today]);
   useEffect(() => { setLoading(true); sel.clear(); load(); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setInterval(() => load(), 30000); return () => clearInterval(t); }, [load]);
   const act = async (kind: 'retry' | 'ignore') => {
+    const ok = kind === 'retry'
+      ? await confirm.ask(`Ler de novo ${sel.count} mensagem(ns)?`, 'As que falharam ou ficaram de fora voltam para a leitura e, se forem do Mercado Livre, vão para os grupos como uma oferta nova.', 'Ler de novo')
+      : await confirm.ask(`Ignorar ${sel.count} mensagem(ns)?`, 'As que ainda esperam leitura ou horário não vão para nenhum grupo. As que já estão na Fila continuam lá.', 'Ignorar mensagens');
+    if (!ok) return;
     const r = await inBatches(sel.ids, chunk => api.post(`/telegram/items/${kind}`, {ids: chunk}));
     setNotice(kind === 'retry' ? `${r.updated ?? 0} mensagem(ns) de volta para a leitura.` : `${r.updated ?? 0} mensagem(ns) ignorada(s).`);
     sel.clear(); load();
@@ -248,24 +301,28 @@ function ItemsTab() {
         <MenuItem value="">Todas</MenuItem>
         {Object.entries(STATUS).map(([k, [label]]) => <MenuItem key={k} value={k}>{label}</MenuItem>)}
       </TextField>
+      <FormControlLabel control={<Switch checked={today} onChange={e => setToday(e.target.checked)}/>} label="Só de hoje"/>
       <Typography variant="body2" color="text.secondary">{total} mensagem(ns)</Typography>
     </Stack>
     <Feedback error={error} notice={notice} onRetry={() => load()} onClose={() => { setError(''); setNotice(''); }}/>
     <Loading show={loading}/>
-    {!loading && !items.length && <Empty text="Nenhuma oferta recebida ainda."/>}
+    {!loading && !items.length && <Empty text={group ? `Nenhuma mensagem para "${group}"${today ? ' hoje' : ''}.` : 'Nenhuma oferta recebida ainda.'}/>}
     {items.length > 0 && <SelectAll total={items.length} selected={pageIds.filter(sel.has).length} onAll={() => sel.add(pageIds)} onNone={sel.clear}/>}
     <SelectMatching pageCount={items.length} pageSelected={items.length > 0 && pageIds.every(sel.has)} selected={sel.count} total={total} noun="mensagens"
       onSelectAll={async () => sel.setAll(await fetchAllIds('/telegram/items', params))} onClear={sel.clear}/>
     <Stack spacing={1.25}>
       {items.map(i => { const [label, color] = STATUS[i.status] ?? [i.status, 'default'];
+        const mine = group ? i.sent_to.filter(t => t.group.toLowerCase() === group.toLowerCase()) : i.sent_to;
         return <Card key={i.id} variant="outlined" sx={{borderColor: sel.has(i.id) ? 'primary.main' : undefined}}><CardContent sx={{py: 1.5, '&:last-child': {pb: 1.5}}}>
           <Stack direction="row" gap={1.5} alignItems="flex-start">
             <Checkbox checked={sel.has(i.id)} onChange={() => sel.toggle(i.id)} sx={{m: -1}} inputProps={{'aria-label': 'Selecionar mensagem'}}/>
             <Box flex={1} minWidth={0}>
               <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
-                <Chip size="small" color={color} label={label}/>
+                {mine.length ? mine.map(t => { const [pl, pc] = PUB_STATUS[t.status] ?? [t.status, 'default'];
+                  return <Chip key={t.publication_id} size="small" color={pc} label={`${group ? '' : `${t.group}: `}${pl}${t.at ? ` ${clock(t.at)}` : ''}`}/>; })
+                  : <Chip size="small" color={color} label={label}/>}
                 <Typography variant="caption" color="text.secondary">{i.source} · {timeAgo(i.created_at)}</Typography>
-                {i.product_id && <Button size="small" component={Link} to="/queue">Ver na Fila</Button>}
+                {i.product_id && <Button size="small" component={Link} to={`/queue${group ? `?group=${encodeURIComponent(group)}` : ''}`}>Ver na Fila</Button>}
               </Stack>
               <Typography variant="body2" mt={.75} sx={{whiteSpace: 'pre-line', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical'}}>
                 {i.text}</Typography>
@@ -276,46 +333,59 @@ function ItemsTab() {
     </Stack>
     <LoadMore show={items.length < total} loading={more} onClick={() => { setMore(true); load(items.length); }}/>
     <BulkBar count={sel.count} noun="mensagem(ns) selecionada(s)" onClear={sel.clear}>
-      <Button size="small" variant="outlined" onClick={() => act('retry')}>Tentar de novo</Button>
+      <Button size="small" variant="outlined" onClick={() => act('retry')}>Ler de novo</Button>
       <Button size="small" variant="outlined" onClick={() => act('ignore')}>Ignorar</Button>
     </BulkBar>
+    {confirm.dialog}
   </Box>;
 }
 
-function TodayTab() {
-  const [rows, setRows] = useState<Today[] | null>(null), [error, setError] = useState('');
+/** Distribuição: cada grupo de destino com a sua agenda e as mensagens que recebeu (de todos os canais). */
+function DistributionTab() {
+  const [rows, setRows] = useState<Today[] | null>(null), [error, setError] = useState(''), [group, setGroup] = useState('');
   const load = useCallback(() => api.get<Today[]>('/telegram/today').then(r => { setRows(r.data); setError(''); })
-    .catch(e => setError(apiError(e, 'Não foi possível carregar a distribuição de hoje.'))), []);
+    .catch(e => setError(apiError(e, 'Não foi possível carregar a distribuição.'))), []);
   useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { if (rows?.length && !group) setGroup(rows[0].group); }, [rows, group]);
   const at = (iso: string | null) => iso ? new Date(iso).toLocaleString('pt-BR', {weekday: 'short', hour: '2-digit', minute: '2-digit'}) : 'sem horário livre';
+  const r = rows?.find(x => x.group === group);
   return <Box>
     <Feedback error={error} onRetry={load} onClose={() => setError('')}/>
     <Loading show={rows === null && !error}/>
-    {rows?.length === 0 && <Empty text="Nenhum canal está no modo &quot;Como campanha&quot;. Edite um canal e escolha juntar as ofertas do dia."/>}
-    <Grid container spacing={2}>
-      {rows?.map(r => <Grid item xs={12} md={6} key={r.group}><Card variant="outlined"><CardContent>
-        <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={1} flexWrap="wrap">
-          <Typography variant="h6" fontWeight={700}>{r.group}</Typography>
-          <Button size="small" component={Link} to={`/queue?tab=scheduled&group=${encodeURIComponent(r.group)}`}>Ver na Fila</Button>
-        </Stack>
-        <Stack direction="row" gap={1} mt={1} flexWrap="wrap">
-          <Chip color="info" label={`${r.ready} esperando horário`}/>
-          <Chip color="success" label={`${r.queued_today} na fila hoje`}/>
-        </Stack>
-        <Meta items={[`Próximo horário livre: ${at(r.next_slot)}`, `Agenda: ${r.start_hour}h às ${r.end_hour}h, até ${r.max_per_day}/dia, a cada ${r.gap_minutes} min`,
-          `De: ${r.sources.join(', ')}`]}/>
-      </CardContent></Card></Grid>)}
-    </Grid>
+    {rows?.length === 0 && <Empty text="Nenhum canal copiado ainda. Adicione um canal na aba Canais."/>}
+    {rows && rows.length > 0 && <Stack direction="row" gap={1} flexWrap="wrap" mb={2}>
+      {rows.map(x => <Chip key={x.group} clickable color={x.group === group ? 'primary' : 'default'} variant={x.group === group ? 'filled' : 'outlined'}
+        onClick={() => setGroup(x.group)} label={`${x.group} · ${x.queued_today}/${x.received}`}/>)}
+      <Chip clickable color={group === '*' ? 'primary' : 'default'} variant={group === '*' ? 'filled' : 'outlined'} onClick={() => setGroup('*')}
+        label="Todas as mensagens"/>
+    </Stack>}
+    {r && <Card variant="outlined" sx={{mb: 2}}><CardContent>
+      <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={1} flexWrap="wrap">
+        <Typography variant="h6" fontWeight={700}>{r.group}</Typography>
+        <Button size="small" component={Link} to={`/queue?tab=scheduled&group=${encodeURIComponent(r.group)}`}>Ver na Fila</Button>
+      </Stack>
+      <Stack direction="row" gap={1} mt={1} flexWrap="wrap">
+        <Chip label={`${r.received} recebida(s) hoje`}/>
+        <Chip color="success" label={`${r.queued_today} na fila do grupo`}/>
+        {r.ready > 0 && <Chip color="info" label={`${r.ready} esperando horário`}/>}
+        {r.reading > 0 && <Chip color="info" label={`${r.reading} em leitura`}/>}
+        {r.skipped > 0 && <Chip label={`${r.skipped} não copiada(s)`}/>}
+        {r.failed > 0 && <Chip color="error" label={`${r.failed} falha(s)`}/>}
+      </Stack>
+      <Meta items={[r.daily && `Próximo horário livre: ${at(r.next_slot)}`, `Agenda: ${r.start_hour}h às ${r.end_hour}h, até ${r.max_per_day}/dia, a cada ${r.gap_minutes} min`,
+        `De: ${r.sources.map(s => `${s.title} (${s.mode === 'daily' ? 'como campanha' : 'na hora'}${s.active ? '' : ', pausado'})`).join(', ')}`]}/>
+    </CardContent></Card>}
+    {group && <ItemsList key={group} group={group === '*' ? '' : group}/>}
   </Box>;
 }
 
 export default function TelegramPage() {
-  const [tab, setTab] = useState<'sources' | 'today' | 'items'>('sources');
+  const [tab, setTab] = useState<'sources' | 'today'>('sources');
   return <Box>
     <PageHeader title="Copiar ofertas" description="Canais do Telegram e grupos do WhatsApp copiados para os seus grupos, com o seu link e o seu modelo."/>
     <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{mb: 2}}>
-      <Tab value="sources" label="Canais"/><Tab value="today" label="Distribuição de hoje"/><Tab value="items" label="Mensagens recebidas"/>
+      <Tab value="sources" label="Canais"/><Tab value="today" label="Distribuição e mensagens"/>
     </Tabs>
-    {tab === 'sources' ? <SourcesTab/> : tab === 'today' ? <TodayTab/> : <ItemsTab/>}
+    {tab === 'sources' ? <SourcesTab/> : <DistributionTab/>}
   </Box>;
 }

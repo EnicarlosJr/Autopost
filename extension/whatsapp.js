@@ -241,11 +241,18 @@ async function sendInWhatsApp(group, message, useOpenChat, dryRun = false, image
         const id = row.getAttribute('data-id') || '';
         if (!id || id.startsWith('true_')) continue;
         const copyable = row.querySelector('.copyable-text[data-pre-plain-text]') || row.querySelector('[data-pre-plain-text]');
-        const stamp = ((copyable?.getAttribute('data-pre-plain-text') || '').match(/\[([^\]]+)\]/) || [])[1] || '';
-        const body = copyable?.querySelector('.selectable-text') || copyable || row.querySelector('.selectable-text');
+        let stamp = ((copyable?.getAttribute('data-pre-plain-text') || '').match(/\[([^\]]+)\]/) || [])[1] || '';
+        if (!stamp) {
+          // Foto ou vídeo com legenda: sem data-pre-plain-text, só a hora no canto do balão ("14:32").
+          const hours = [...row.querySelectorAll('span, div')].map(el => (el.childElementCount ? '' : (el.innerText || '').trim()))
+            .filter(t => /^\d{1,2}:\d{2}(\s?[ap]\.?\s?m\.?)?$/i.test(t));
+          stamp = hours[hours.length - 1] || '';
+        }
+        const body = copyable?.querySelector('.selectable-text') || row.querySelector('.selectable-text') || copyable;
         const text = (body?.innerText || '').trim();
         const links = [...row.querySelectorAll('a[href^="http"]')].map(a => a.href);
-        if (stamp && (text || links.length)) messages.push({id, text: text.slice(0, 8000), links: [...new Set(links)].slice(0, 20), stamp});
+        // Sem horário também vai: o servidor conta como "sem horário reconhecido" (aparece no resultado da leitura).
+        if (text || links.length) messages.push({id, text: text.slice(0, 8000), links: [...new Set(links)].slice(0, 20), stamp});
       }
       return {ok: true, messages};
     }

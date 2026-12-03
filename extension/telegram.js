@@ -7,7 +7,7 @@ import {log} from './config.js';
 import {isSending, readFromWhatsApp, whatsappTab} from './whatsapp.js';
 
 let running = false;
-export function isReadingTelegram() { return running || reading; }
+export function isReadingTelegram() { return running; }
 
 export async function runDueTelegram() {
   if (running) return {skipped: 'running'};
@@ -34,20 +34,23 @@ export async function runDueTelegram() {
 
 // Grupos do WhatsApp como fonte: abre o grupo de origem (a cada 5 min no máximo), lê as mensagens
 // recentes e manda texto e links ao Autopost. Nunca roda no meio de um envio.
+// `sourceId` = "Ler agora" no painel: lê esse grupo já e devolve o resultado (confirmação na tela).
 let reading = false;
-export async function runDueWhatsAppRead() {
-  if (reading || running || isSending()) return {skipped: 'busy'};
+export function isReadingWhatsApp() { return reading; }
+export async function runDueWhatsAppRead({sourceId = null} = {}) {
+  if (reading) return {skipped: 'busy', error: sourceId ? 'Já estou lendo um grupo. Tente de novo em alguns segundos.' : undefined};
+  if (isSending()) return {skipped: 'busy', error: sourceId ? 'Há um envio em andamento. A leitura roda logo depois.' : undefined};
   reading = true;
   try {
-    if (!await whatsappTab()) return {skipped: 'no-tab'};
-    const source = await api('/telegram/whatsapp/due');
+    if (!await whatsappTab()) return {skipped: 'no-tab', error: 'Abra o WhatsApp Web (web.whatsapp.com) em uma aba deste Chrome.'};
+    const source = await api(`/telegram/whatsapp/due${sourceId ? `?source=${encodeURIComponent(sourceId)}` : ''}`);
     if (!source) return {skipped: 'none'};
     log('WhatsApp: lendo o grupo de origem', source.group);
     let body;
     try { body = {messages: await readFromWhatsApp({group: source.group})}; }
     catch (error) { body = {error: error.message || String(error)}; }
     const result = await api(`/telegram/sources/${source.id}/messages`, {method: 'POST', body});
-    return {read: source.id, ...result};
+    return {read: source.id, group: source.group, ...result};
   } catch (error) {
     return {error: error.message || String(error)};
   } finally {

@@ -40,6 +40,9 @@ services:
       PRICE_CHECK_MINUTES: ${PRICE_CHECK_MINUTES:-15}
       TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
       TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      SHOPEE_APP_ID: ${SHOPEE_APP_ID:-}
+      SHOPEE_APP_SECRET: ${SHOPEE_APP_SECRET:-}
+      AMAZON_TAG: ${AMAZON_TAG:-}
     volumes:
       - product_media:/app/storage/products
     ports: ["8000:8000"]
@@ -67,6 +70,9 @@ services:
       PRICE_CHECK_MINUTES: ${PRICE_CHECK_MINUTES:-15}
       TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
       TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      SHOPEE_APP_ID: ${SHOPEE_APP_ID:-}
+      SHOPEE_APP_SECRET: ${SHOPEE_APP_SECRET:-}
+      AMAZON_TAG: ${AMAZON_TAG:-}
     volumes:
       - product_media:/app/storage/products
     depends_on:

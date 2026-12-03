@@ -170,10 +170,16 @@ def refresh_ml_categories():
 @celery_app.task(name="telegram.poll")
 def poll_telegram():
     """Lê as mensagens novas dos canais do Telegram e agenda as ofertas no WhatsApp."""
-    from app.telegram.service import dispatch_daily, poll_due
+    from app.stores.service import refresh_upcoming
+    from app.telegram.service import dispatch_daily, poll_due, process_shopee
     db = SessionLocal()
     try:
         created = poll_due(db)
+        db.commit()
+        # Shopee: produto e link de afiliado pela API oficial (sem extensão) e preço conferido antes do envio.
+        created += process_shopee(db)
+        db.commit()
+        refresh_upcoming(db)
         db.commit()
         # Canais "como campanha": coloca as ofertas prontas nos horários livres dos grupos.
         dispatched = dispatch_daily(db)

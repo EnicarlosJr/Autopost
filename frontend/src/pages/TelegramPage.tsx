@@ -136,8 +136,9 @@ function SourceDialog({draft, onClose, onSaved, onError}: {draft: Draft | null; 
       {value.kind === 'whatsapp' && <Grid item xs={12}><Alert severity="warning">A extensão abre este grupo na sua aba do WhatsApp Web
         a cada 5 min para ler as mensagens novas (a conversa aberta na aba muda). Ler grupos de forma automática é contra as regras do
         WhatsApp e soma risco ao seu número. Só o texto e os links são lidos: nome e telefone de quem postou não são guardados.</Alert></Grid>}
-      <Grid item xs={12}><Alert severity="info">Só links do Mercado Livre são copiados. O texto do canal não é usado: a mensagem sai com o seu modelo,
-        o seu #publi e o seu link de afiliado, gerado no seu Chrome antes do envio. As mensagens que já estavam no canal ficam de fora.</Alert></Grid>
+      <Grid item xs={12}><Alert severity="info">São copiados links do Mercado Livre, da Shopee e da Amazon. O texto do canal não é usado: a mensagem sai com o seu modelo,
+        o seu #publi e o seu link de afiliado (o meli.la é gerado no seu Chrome antes do envio; o da Shopee, pela API oficial; o da Amazon, com a sua tag).
+        As mensagens que já estavam no canal ficam de fora.</Alert></Grid>
     </Grid></DialogContent>
     <DialogActions><Button onClick={onClose}>Cancelar</Button>
       <Button variant="contained" disabled={busy || !value.channel.trim() || !value.groups.length} onClick={save}>Salvar</Button></DialogActions>
@@ -309,10 +310,41 @@ function TodayTab() {
   </Box>;
 }
 
+type Stores = {shopee: {configured: boolean}; amazon: {configured: boolean; tag: string}};
+
+/** Shopee e Amazon: chaves e tag ficam no .env do servidor; aqui só o aviso e o teste de conexão da Shopee. */
+function StoresStatus() {
+  const [stores, setStores] = useState<Stores | null>(null), [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(''), [error, setError] = useState('');
+  useEffect(() => { api.get<Stores>('/stores').then(r => setStores(r.data)).catch(() => {}); }, []);
+  if (!stores) return null;
+  const test = async () => {
+    setBusy(true); setNote(''); setError('');
+    try { const r = await api.post<{sample: string}>('/stores/shopee/test'); setNote(`Conexão com a Shopee funcionando${r.data.sample ? ` (ex.: ${r.data.sample})` : ''}.`); }
+    catch (e) { setError(apiError(e, 'Falhou o teste da API da Shopee.')); }
+    finally { setBusy(false); }
+  };
+  const {shopee, amazon} = stores;
+  return <Stack gap={1} mb={2}>
+    <Alert severity={shopee.configured ? (error ? 'error' : 'success') : 'warning'}
+      action={shopee.configured ? <Button size="small" color="inherit" disabled={busy} onClick={test}>{busy ? 'Testando…' : 'Testar'}</Button> : undefined}>
+      {shopee.configured
+        ? error || note || 'Shopee ligada: as ofertas da Shopee saem com o seu link de afiliado (gerado pela API oficial), e o preço é conferido antes de cada envio.'
+        : 'Shopee desligada: as ofertas da Shopee ficam de fora até as chaves da API (SHOPEE_APP_ID e SHOPEE_APP_SECRET) estarem no .env do servidor.'}
+    </Alert>
+    <Alert severity={amazon.configured ? 'success' : 'warning'}>
+      {amazon.configured
+        ? `Amazon ligada com a tag ${amazon.tag}: o link sai com a sua tag, o preço é lido no seu Chrome antes do envio e a mensagem leva o horário em que ele foi visto.`
+        : 'Amazon desligada: as ofertas da Amazon ficam de fora até a sua tag de Associados (AMAZON_TAG, ex.: seunome-20) estar no .env do servidor.'}
+    </Alert>
+  </Stack>;
+}
+
 export default function TelegramPage() {
   const [tab, setTab] = useState<'sources' | 'today' | 'items'>('sources');
   return <Box>
     <PageHeader title="Copiar ofertas" description="Canais do Telegram e grupos do WhatsApp copiados para os seus grupos, com o seu link e o seu modelo."/>
+    <StoresStatus/>
     <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{mb: 2}}>
       <Tab value="sources" label="Canais"/><Tab value="today" label="Distribuição de hoje"/><Tab value="items" label="Mensagens recebidas"/>
     </Tabs>

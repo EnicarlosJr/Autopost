@@ -8,6 +8,7 @@ from app.database.session import get_db
 from app.models.product import Product
 from app.models.publication import Publication
 from app.publications.messages import normalize_offer_text
+from app.stores.service import is_api_product
 from app.publications.service import (record_event, release_due, approval_required, as_utc, conflict_reason, initial_status, main_rule, now,
                                       offer_text, price_needs_check)
 
@@ -327,6 +328,25 @@ def publication_image(publication_id: int, db: Session = Depends(get_db)):
         raise HTTPException(422, str(exc))
     return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
+def _check_api_price(db: Session, publication: Publication) -> None:
+    from app.publications.groups import fail_unavailable
+    from app.stores import shopee
+    from app.stores.service import refresh
+    product = publication.product
+    try:
+        refresh(db, product)
+    except shopee.ShopeeError as exc:
+        publication.status, publication.last_error = "failed", f"Não consegui conferir o preço na Shopee antes do envio: {exc}"[:2000]
+        db.commit()
+        raise HTTPException(409, publication.last_error)
+    if product.availability == "indisponível":
+        fail_unavailable(db, product)
+        db.commit()
+        raise HTTPException(409, "Produto esgotado ou fora do programa de afiliados da Shopee na hora do envio.")
+    db.commit()
+    db.refresh(publication)
+
+
 @router.post("/{publication_id}/claim", response_model=PublicationRead)
 def claim_for_sending(publication_id: int, db: Session = Depends(get_db)):
     """Reserva a publicação para envio. Só um cliente consegue reservar (evita envio duplo).
@@ -337,6 +357,9 @@ def claim_for_sending(publication_id: int, db: Session = Depends(get_db)):
     if release_due(db, "api-claim"):
         db.commit()
     pending = _get(db, publication_id)
+    if pending.status == "approved" and pending.product and price_needs_check(pending.product) and is_api_product(pending.product):
+        # Shopee: o servidor confere o preço pela API (a extensão não abre a página da loja).
+        _check_api_price(db, pending)
     if pending.status == "approved" and pending.product and price_needs_check(pending.product):
         raise HTTPException(409, {"code": "stale_price", "product_id": pending.product.id,
                                   "url": pending.product.original_url, "affiliate_url": pending.product.affiliate_url,

@@ -80,9 +80,17 @@ function readProductPage() {
   // Amazon
   const amazon = $('#corePriceDisplay_desktop_feature_div, #corePrice_feature_div, #corePrice_desktop');
   if (amazon && result.price == null) {
-    result.price = number(amazon.querySelector('.priceToPay .a-offscreen, .apexPriceToPay .a-offscreen')?.textContent);
+    result.price = number(amazon.querySelector('.priceToPay .a-offscreen, .apexPriceToPay .a-offscreen')?.textContent)
+      ?? number(amazon.querySelector('.a-price:not(.a-text-price) .a-offscreen')?.textContent);
     result.original_price = number(amazon.querySelector('.basisPrice .a-offscreen, .a-price.a-text-price .a-offscreen')?.textContent);
     result.store = 'Amazon';
+  }
+  // Amazon: "Não disponível" / "Atualmente indisponível" (o Autopost guarda o último preço e não envia).
+  if (/(^|\.)amazon\.com\.br$/.test(location.hostname)) {
+    result.store = 'Amazon';
+    const stock = text($('#availability') || $('#outOfStock'));
+    if ($('#outOfStock') || /indispon[ií]vel|n[aã]o dispon[ií]vel|esgotado/i.test(stock)) result.available = false;
+    if (/captcha|validateCaptcha/i.test(location.pathname)) return {blocked: true};
   }
   // Magalu e lojas com data-testid
   if (result.price == null && $('[data-testid="price-value"]')) {

@@ -83,6 +83,8 @@ def test_plan_time_respects_limits_gap_and_window():
 
 def test_poll_capture_and_queue_in_groups(env, monkeypatch):
     client, Session = env
+    monkeypatch.setattr(service, "follow_amazon", lambda url: None)        # sem internet no teste
+    monkeypatch.delenv("AMAZON_TAG", raising=False)
     sid = _source(Session, block_words="réplica")
     M = lambda mid, text: Message(mid, text, links_in(text))
     pages = [[M(100, "antiga https://meli.la/old")],
@@ -95,12 +97,12 @@ def test_poll_capture_and_queue_in_groups(env, monkeypatch):
         s = db.get(TelegramSource, sid)
         assert service.poll_source(db, s, reader=reader, follow=follow) == 0 and s.last_message_id == 100   # só marca onde parou
         assert service.poll_source(db, s, reader=reader, follow=follow) == 1 and s.title == "Promos do Zé"
-        assert s.last_result == "4 mensagem(ns) nova(s), 3 com link, 1 oferta(s) do Mercado Livre"
+        assert s.last_result == "4 mensagem(ns) nova(s), 3 com link, 1 oferta(s) para copiar"
         db.commit()
     items = client.get("/api/telegram/items").json()
     assert {i["status"] for i in items} == {"waiting", "skipped"}
     assert {i["detail"] for i in items if i["status"] == "skipped"} == {
-        'Palavra bloqueada: "réplica"', "Sem link do Mercado Livre (só ofertas do Mercado Livre são copiadas)"}
+        'Palavra bloqueada: "réplica"', "Link da Amazon que não leva a um produto"}
     # A extensão pega o link, abre no Chrome (o meli.la de lá leva ao produto) e devolve a leitura.
     due = client.get("/api/telegram/due").json()
     assert due["url"] == "https://meli.la/abc" and due["product_url"] == ""
@@ -201,7 +203,7 @@ def test_whatsapp_group_as_source(env):
     msgs.append({"id": "false_1@g.us_D", "text": "hora estranha", "stamp": "ontem"})
     assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 1}
     assert client.get("/api/telegram/sources").json()[0]["last_result"] == (
-        "4 mensagem(ns) lida(s), 2 nova(s), 1 com link, 1 oferta(s) do Mercado Livre. 1 sem horário reconhecido")
+        "4 mensagem(ns) lida(s), 2 nova(s), 1 com link, 1 oferta(s) para copiar. 1 sem horário reconhecido")
     # Lida de novo (mesmas mensagens na tela): não duplica.
     assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 0}
     item = client.get("/api/telegram/items").json()[0]

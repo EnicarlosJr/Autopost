@@ -6,7 +6,7 @@ import {Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogC
   Tab, Tabs, TextField, Tooltip, Typography} from '@mui/material';
 import {api, apiError} from '../services/api';
 import {captureInBrowser, captureWithAffiliateLink, runSchoolSearch} from '../services/sender';
-import type {SchoolItem, SchoolList, SchoolListSummary, SchoolOption, SchoolSearch, SchoolSection, SchoolSuggestion, SharedProduct} from '../types/school';
+import type {Autopilot, SchoolItem, SchoolList, SchoolListSummary, SchoolOption, SchoolSearch, SchoolSection, SchoolSuggestion, SharedProduct} from '../types/school';
 import {Empty, Feedback, Loading} from '../components/Feedback';
 import {Meta, PageHeader, PaymentNote, PriceTag} from '../components/Ui';
 import {BulkBar, SelectAll, useConfirm, useSelection} from '../components/Bulk';
@@ -147,6 +147,86 @@ function RefreshTimesCard() {
   </Card>;
 }
 
+function AutopilotCard() {
+  const [data, setData] = useState<Autopilot | null>(null), [busy, setBusy] = useState(''), [note, setNote] = useState(''), [error, setError] = useState('');
+  const [progress, setProgress] = useState<{done: number; total: number} | null>(null);
+  const {ask, dialog} = useConfirm();
+  const load = useCallback(() => api.get<Autopilot>('/school-lists/autopilot').then(r => setData(r.data)).catch(e => setError(apiError(e, 'Não foi possível carregar o piloto automático.'))), []);
+  useEffect(() => { load(); const t = window.setInterval(load, 60000); return () => window.clearInterval(t); }, [load]);
+  const run = async (label: string, job: () => Promise<string | void>) => {
+    setBusy(label); setError(''); setNote('');
+    try { const msg = await job(); if (msg) setNote(msg); await load(); }
+    catch (e) { setError(apiError(e, 'Não foi possível concluir.')); }
+    finally { setBusy(''); setProgress(null); }
+  };
+  if (!data) return error ? <Alert severity="error" sx={{mb: 2}}>{error}</Alert> : null;
+  const pct = data.requests ? Math.round(data.searched_today / data.requests * 100) : 0;
+  const makeLinks = () => run('links', async () => {
+    let ok = 0, failed = 0;
+    for (const [i, p] of data.missing_links.entries()) {
+      setProgress({done: i, total: data.missing_links.length});
+      try { const d = await captureWithAffiliateLink(p.original_url); await api.post(`/products/${p.product_id}/browser-data`, d); ok++; }
+      catch { failed++; }
+    }
+    return `${ok} link(s) gerado(s)${failed ? `, ${failed} falharam (tente de novo)` : ''}.`;
+  });
+  return <Card sx={{p: 2.5, mb: 2}}>
+    {dialog}
+    <Stack direction={{xs: 'column', sm: 'row'}} justifyContent="space-between" gap={1}>
+      <Box>
+        <Typography fontWeight={700}>Piloto automático</Typography>
+        <Typography fontSize={13.5} color="text.secondary">Uma vez por dia, a partir do primeiro horário de conferência, a extensão busca cada item diferente
+          ({data.requests} pedidos para {data.items} itens: itens iguais em várias séries são buscados uma vez). As 3 opções de menor custo para cumprir o
+          pedido entram sozinhas e o preço vem da própria busca. Uma opção só é trocada por outra ao menos 3% mais barata. O que você escolher fica fixado.</Typography>
+      </Box>
+      <Stack direction="row" alignItems="center" gap={.5} flexShrink={0}>
+        <Switch checked={data.enabled} disabled={Boolean(busy)} inputProps={{'aria-label': 'Piloto automático ligado'}}
+          onChange={e => run('switch', async () => { setData((await api.put<Autopilot>('/school-lists/autopilot', {enabled: e.target.checked})).data); })}/>
+        <Typography fontSize={14} fontWeight={600}>{data.enabled ? 'Ligado' : 'Desligado'}</Typography>
+      </Stack>
+    </Stack>
+    {error && <Alert severity="error" sx={{mt: 1.5}}>{error}</Alert>}
+    {data.enabled && <Box mt={1.5}>
+      <Stack direction="row" justifyContent="space-between"><Typography fontSize={13.5}>Busca de hoje: <b>{data.searched_today} de {data.requests}</b>
+        {data.queued > 0 && ` · ${data.queued} na fila`}{data.failed_today > 0 && ` · ${data.failed_today} falharam`}</Typography>
+        <Typography fontSize={13} color="text.secondary">{data.auto_options} automáticas · {data.pinned_options} fixadas</Typography></Stack>
+      <LinearProgress variant="determinate" value={pct} sx={{mt: .75, height: 6, borderRadius: 3}}/>
+    </Box>}
+    <Stack direction="row" gap={1} flexWrap="wrap" mt={1.5}>
+      <Button size="small" variant="outlined" disabled={!data.enabled || Boolean(busy)}
+        onClick={() => run('run', async () => { kickSchoolSearch(() => {}); return `${(await api.post<{queued: number}>('/school-lists/autopilot/run')).data.queued} busca(s) na fila. A extensão faz uma a cada 1 a 2 minutos.`; })}>
+        Buscar tudo agora</Button>
+      {data.pinned_options > 0 && <Button size="small" disabled={!data.enabled || Boolean(busy)}
+        onClick={async () => { if (await ask('Deixar tudo no automático?', `As ${data.pinned_options} opções escolhidas por você nas opções 1 a 3 passam para o automático: a próxima busca pode trocá-las por mais baratas.`, 'Deixar no automático'))
+          run('release', async () => `${(await api.post<{released: number}>('/school-lists/autopilot/release', {})).data.released} opção(ões) no automático.`); }}>
+        Deixar tudo no automático</Button>}
+      {data.missing_links.length > 0 && <Button size="small" variant="contained" disabled={Boolean(busy)} onClick={makeLinks}>
+        {busy === 'links' && progress ? `Gerando ${progress.done + 1} de ${progress.total}…` : `Gerar links que faltam (${data.missing_links.length})`}</Button>}
+    </Stack>
+    {note && <Typography fontSize={13} color="success.main" mt={1}>{note}</Typography>}
+    {data.missing_links.length > 0 && <Typography fontSize={12.5} color="text.secondary" mt={1}>Só a opção que a página dos pais já traz escolhida (a mais barata)
+      de cada item precisa do link de afiliado. Sem link, a página usa o link comum do Mercado Livre (sem comissão).</Typography>}
+    {(data.empty.length > 0 || data.pinned_unavailable.length > 0) && <Box mt={2}>
+      <Typography fontWeight={700} fontSize={14.5} mb={.75}>Precisa de você</Typography>
+      <Stack gap={.75}>
+        {data.empty.map(e => <Box key={e.name + e.color} sx={{border: `1px solid ${tokens.line}`, borderRadius: 1.5, p: 1.25}}>
+          <Typography fontSize={14}><b>{e.name}</b>{e.color && ` · ${e.color}`}{e.requested && ` · pedido: ${e.requested}`} — sem opção com preço</Typography>
+          <Typography fontSize={12.5} color="text.secondary">
+            {e.search === 'queued' || e.search === 'running' ? 'Busca na fila.' : e.search === 'failed' ? `A busca falhou: ${e.error || 'erro na extensão'}.`
+              : e.search ? `A busca não achou nada que cumpra o pedido${Object.keys(e.rejected).length ? ` (${Object.entries(e.rejected).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''}. Escolha um produto à mão.`
+              : 'Ainda não buscado.'}</Typography>
+          <Stack direction="row" gap={.75} flexWrap="wrap" mt={.5}>{e.where.map(w =>
+            <Chip key={w.item_id} size="small" clickable component={Link} to={`/school-lists/${w.list_id}`} label={`${w.grade}${w.school ? ` · ${w.school}` : ''}`}/>)}</Stack>
+        </Box>)}
+        {data.pinned_unavailable.map(p => <Box key={`${p.item_id}-${p.slot}`} sx={{border: `1px solid ${tokens.line}`, borderRadius: 1.5, p: 1.25}}>
+          <Typography fontSize={14}><b>{p.name}</b> ({p.grade}): a opção fixada "{p.title}" acabou no Mercado Livre.</Typography>
+          <Button size="small" component={Link} to={`/school-lists/${p.list_id}`}>Abrir a lista</Button>
+        </Box>)}
+      </Stack>
+    </Box>}
+  </Card>;
+}
+
 export function SchoolListsPage() {
   const [lists, setLists] = useState<SchoolListSummary[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [open, setOpen] = useState(false);
@@ -165,6 +245,7 @@ export function SchoolListsPage() {
         <Button variant="contained" onClick={() => setOpen(true)}>Nova lista</Button></>}/>
     <Feedback error={error} onRetry={load} onClose={() => setError('')}/>
     <Loading show={loading}/>
+    <AutopilotCard/>
     <RefreshTimesCard/>
     <MpHelpCard/>
     {!loading && !lists.length && <Empty text="Nenhuma lista ainda. Crie a primeira com a série e cole os itens da lista da escola."/>}
@@ -299,6 +380,11 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
     {option.price_conditions && <Typography fontSize={12} color="text.secondary">Condições vistas no ML: {option.coupon ? option.price_conditions.split(' · ').filter(c => c !== 'cupom disponível').join(' · ') || 'cupom' : option.price_conditions}</Typography>}
     <Meta items={[option.store, ago(option.captured_at), option.price != null && option.buy_qty > 1 && `${option.buy_qty} × = ${brl((option.regular_price && option.regular_price > option.price ? option.regular_price : option.price) * option.buy_qty)}`]}/>
     <Stack direction="row" gap={.75} flexWrap="wrap">
+      {slot < 3 && (option.auto
+        ? <Tooltip title="Escolhida pelo piloto automático: a busca do dia pode trocá-la por uma ao menos 3% mais barata. Fixe para manter.">
+          <Chip size="small" color="info" label="Automática"/></Tooltip>
+        : <Tooltip title="Escolhida por você: o piloto automático não troca esta opção.">
+          <Chip size="small" variant="outlined" label="Fixada por você"/></Tooltip>)}
       {option.catalog_id ? <Chip size="small" color="success" variant="outlined" label={`Catálogo ${option.catalog_id}`}/>
         : <Tooltip title="Anúncio sem página de catálogo: o Autopost acompanha só este anúncio, não as outras ofertas do mesmo produto.">
           <Chip size="small" color="warning" variant="outlined" label="Anúncio avulso"/></Tooltip>}
@@ -326,6 +412,14 @@ function OptionCard({list, item, slot, option, onChange, onError, onNotice}: {li
           await api.post(`/products/${option.product_id}/browser-data`, data); await reload(); onNotice('Link de afiliado gravado.');
         })}>{busy === 'Gerando link…' ? busy : option.has_affiliate_link ? 'Gerar link de novo' : 'Gerar link de afiliado'}</Button>}
       <Button size="small" disabled={Boolean(busy)} onClick={() => setEditing(true)}>Trocar</Button>
+      {slot < 3 && <Button size="small" disabled={Boolean(busy)} onClick={() => patch({auto: !option.auto})}>{option.auto ? 'Fixar' : 'Deixar no automático'}</Button>}
+      <Tooltip title="Tira este anúncio daqui e das listas com o mesmo item, não deixa o automático escolhê-lo de novo e busca outro para a vaga.">
+        <Button size="small" color="error" disabled={Boolean(busy)}
+          onClick={() => run('Removendo…', async () => {
+            onChange((await api.post<SchoolList>(`/school-lists/items/${item.id}/options/${slot}/veto`)).data);
+            onNotice('Anúncio descartado. A busca de um substituto está na fila.');
+            kickSchoolSearch(() => { reload().catch(() => {}); });
+          })}>Não usar este</Button></Tooltip>
       <Button size="small" color="error" disabled={Boolean(busy)}
         onClick={() => run('Removendo…', async () => onChange((await api.delete<SchoolList>(`/school-lists/items/${item.id}/options/${slot}`)).data))}>Remover</Button>
     </Stack>
@@ -809,7 +903,7 @@ function ReplaceDialog({product, onClose, onDone}: {product: SharedProduct | nul
       const r = await api.post<{replaced: number; product_id: number}>(`/school-lists/products/${product.product_id}/replace`, {url: url.trim()});
       const lists = (await api.get<SharedProduct[]>('/school-lists/products')).data;
       const fresh = lists.find(p => p.product_id === r.data.product_id);
-      const warning = fresh ? await readWithLink({...fresh, slot: 0, label: '', buy_qty: 1, qty_auto: true, auto_qty: null, qty_note: '', watch: true}).catch(e => apiError(e, 'erro na leitura')) : '';
+      const warning = fresh ? await readWithLink({...fresh, slot: 0, label: '', buy_qty: 1, qty_auto: true, auto_qty: null, qty_note: '', watch: true, auto: false}).catch(e => apiError(e, 'erro na leitura')) : '';
       onDone(`Produto trocado em ${r.data.replaced} opção(ões).${warning ? ' ' + warning : ''}`);
     } catch (e) { setError(apiError(e, 'Não foi possível trocar.')); }
     finally { setBusy(false); }
@@ -839,7 +933,7 @@ export function SchoolProductsPage() {
     setProgress({done: 0, total: list.length});
     let failed = 0;
     for (const [n, p] of list.entries()) {
-      const option = {...p, slot: 0, label: '', buy_qty: 1, qty_auto: true, auto_qty: null, qty_note: '', watch: true};
+      const option = {...p, slot: 0, label: '', buy_qty: 1, qty_auto: true, auto_qty: null, qty_note: '', watch: true, auto: false};
       try { if (withLink) { if (await readWithLink(option)) failed++; } else await readProduct(option); } catch { failed++; }
       setProgress({done: n + 1, total: list.length});
     }

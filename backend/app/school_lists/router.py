@@ -57,6 +57,7 @@ class OptionWrite(BaseModel):
     watch: bool = True
 
 class OptionPatch(BaseModel):
+    auto: bool | None = None                                  # False: fixar (o automático não troca)
     label: str | None = Field(default=None, max_length=40)
     buy_qty: int | None = Field(default=None, ge=1, le=999)   # digitar a quantidade a deixa manual
     qty_auto: bool | None = None                              # True: volta a calcular pelo pedido da escola
@@ -188,6 +189,42 @@ def save_mp_help(data: MpHelp, db: Session = Depends(get_db), user: User = Depen
     db.commit()
     return get_mp_help(db, user)
 
+class Autopilot(BaseModel):
+    enabled: bool
+
+class Release(BaseModel):
+    list_id: int | None = None
+
+@router.get("/autopilot")
+def autopilot(db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Piloto automático: andamento da busca do dia e o que precisa de você (itens sem opção, fixadas que
+    acabaram, opções principais sem link de afiliado)."""
+    return service.autopilot_overview(db, user.id)
+
+@router.put("/autopilot")
+def save_autopilot(data: Autopilot, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    rule = main_rule(db)
+    if rule is None:
+        raise HTTPException(409, "Perfil não encontrado.")
+    rule.school_autopilot = data.enabled
+    db.commit()
+    return service.autopilot_overview(db, user.id)
+
+@router.post("/autopilot/run")
+def run_autopilot(db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Busca de novo todos os pedidos agora (sem esperar o dia seguinte)."""
+    if not service.autopilot_on(db):
+        raise HTTPException(409, "Ligue o piloto automático primeiro.")
+    queued = service.queue_auto_searches(db, user.id, force=True)
+    return {"queued": queued, **service.autopilot_overview(db, user.id)}
+
+@router.post("/autopilot/release")
+def release_options(data: Release, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """Passa as opções fixadas (de uma lista ou de todas) para o automático."""
+    if data.list_id is not None:
+        _list(db, user, data.list_id)
+    return {"released": service.release_options(db, user.id, data.list_id)}
+
 @router.get("/products")
 def list_products(db: Session = Depends(get_db), user: User = Depends(require_user)):
     """Todos os produtos usados nas suas listas, cada um uma vez, com as listas e os itens que usam."""
@@ -204,6 +241,7 @@ def replace_product(product_id: int, data: OptionWrite, db: Session = Depends(ge
         return {"replaced": 0, "product_id": new.id}
     for option in options:
         option.product_id, option.last_error, option.refresh_claimed_at = new.id, "", None
+        option.auto = False                      # trocado por você: fica fixado
     db.commit()
     return {"replaced": len(options), "product_id": new.id}
 
@@ -368,7 +406,7 @@ def update_option(item_id: int, slot: int, data: OptionPatch, db: Session = Depe
         option.qty_auto = True
     elif changes.get("buy_qty") is not None:
         option.qty_auto = False
-    if changes.get("label") is not None or changes.get("watch") is not None:
+    if changes.get("label") is not None or changes.get("watch") is not None or changes.get("auto") is not None:
         # Nome e conferência valem para os iguais com o mesmo produto; a quantidade é de cada lista.
         for twin in service.linked_twins(db, item):
             other = db.scalar(select(SchoolListOption).where(SchoolListOption.item_id == twin.id, SchoolListOption.slot == slot))
@@ -377,8 +415,22 @@ def update_option(item_id: int, slot: int, data: OptionPatch, db: Session = Depe
                     other.label = service.slot_label(twin.section, slot, option.label)
                 if changes.get("watch") is not None:
                     other.watch = option.watch
+                if changes.get("auto") is not None:
+                    other.auto = option.auto
     db.commit()
     return service.list_detail(db, _list(db, user, item.list_id))
+
+@router.post("/items/{item_id}/options/{slot}/veto")
+def veto_option(item_id: int, slot: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
+    """"Não usar este": tira o anúncio do item e dos iguais, não deixa voltar e busca outro para a vaga."""
+    item = _item(db, user, item_id)
+    try:
+        removed = service.veto_option(db, item, slot, user.id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    detail = service.list_detail(db, _list(db, user, item.list_id))
+    detail["removed"] = removed
+    return detail
 
 @router.delete("/items/{item_id}/options/{slot}")
 def delete_option(item_id: int, slot: int, db: Session = Depends(get_db), user: User = Depends(require_user)):
@@ -459,7 +511,8 @@ searches_router = APIRouter(prefix="/api/school-searches", tags=["school-lists"]
 
 @searches_router.get("/due")
 def search_due(db: Session = Depends(get_db), user: User = Depends(require_user)):
-    """Para a extensão: a próxima busca de equivalentes (ou nada)."""
+    """Para a extensão: a próxima busca de equivalentes (ou nada). Põe na fila a busca diária do piloto automático."""
+    service.queue_auto_searches(db, user.id)
     found = service.next_search(db, user.id)
     if found is None:
         return None

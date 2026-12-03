@@ -46,6 +46,7 @@ def test_pick_fills_empty_slots_and_finds_cheaper():
 
 def test_search_queue_suggestions_use_and_dismiss(env):
     client, Session = env
+    client.put("/api/school-lists/autopilot", json={"enabled": False})       # aqui: só sugestões, com clique
     lid = client.post("/api/school-lists", json={"grade": "1º ano"}).json()["id"]
     item = client.post(f"/api/school-lists/{lid}/items", json={"name": "Cola branca 90 g", "requested": "2"}).json()["items"][0]
     pid = client.put(f"/api/school-lists/items/{item['id']}/options/1",

@@ -61,6 +61,9 @@ class SchoolListOption(Base):
     # Reserva da conferência automática (evita duas abas lendo o mesmo produto) e último erro.
     refresh_claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    # Escolhida pelo piloto automático (as 3 de menor custo para cumprir o pedido); a busca seguinte pode trocá-la.
+    # Falso = fixada por você: o automático nunca mexe.
+    auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class SchoolVisitor(Base):

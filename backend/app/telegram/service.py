@@ -17,7 +17,7 @@ from app.models.publication import Publication
 from app.models.telegram import TelegramAccount, TelegramItem, TelegramSource
 from app.products.urls import normalize_product_url
 from app.publications.service import approval_required, as_utc, conflict_reason, initial_status, offer_text, price_check_minutes
-from app.stores import shopee
+from app.stores import amazon, shopee
 from app.telegram import client as tg
 from app.telegram.parsing import (MAX_LINKS_PER_MESSAGE, Message, blocked_word, channel_username, featured_product, is_ml,
                                   is_other_store, is_short_ml, is_social, links_in, ml_product_url, parse_public_page)
@@ -99,11 +99,12 @@ def follow_redirects(url: str, hops: int = 6) -> list[str]:
     return seen
 
 
-def follow_shopee(url: str, hops: int = 6) -> str | None:
-    """Link curto da Shopee (s.shopee.com.br, shope.ee) → endereço limpo do produto, seguindo os redirecionamentos."""
+def follow_store(url: str, finder, hops: int = 6) -> str | None:
+    """Link curto de loja (s.shopee.com.br, shope.ee, amzn.to) → endereço limpo do produto, seguindo os redirecionamentos
+    sem abrir a página final."""
     current = url
     for _ in range(hops):
-        if found := shopee.product_url(current):
+        if found := finder(current):
             return found
         try:
             r = requests.get(current, headers={"User-Agent": UA}, timeout=8, allow_redirects=False, stream=True)
@@ -114,7 +115,19 @@ def follow_shopee(url: str, hops: int = 6) -> str | None:
         if r.status_code not in (301, 302, 303, 307, 308) or not location:
             return None
         current = requests.compat.urljoin(current, location)
-    return shopee.product_url(current)
+    return finder(current)
+
+
+def follow_shopee(url: str) -> str | None:
+    return follow_store(url, shopee.product_url)
+
+
+def follow_amazon(url: str) -> str | None:
+    return follow_store(url, amazon.product_url)
+
+
+def resolve_amazon(url: str, follow=None) -> str | None:
+    return amazon.product_url(url) or (follow or follow_amazon)(url)
 
 
 def resolve_shopee(url: str, follow=None) -> str | None:
@@ -174,6 +187,14 @@ def _store_items(db: Session, source: TelegramSource, message: Message, follow=f
             elif not shopee.configured():
                 problem = "Oferta da Shopee: faltam as chaves da API da Shopee no servidor (SHOPEE_APP_ID e SHOPEE_APP_SECRET)"
             open_url = product_url or link
+        elif amazon.is_amazon(link):
+            # Amazon (sem a API): o servidor monta o SEU link com a sua tag; a extensão lê o preço no Chrome.
+            product_url = resolve_amazon(link)
+            if product_url is None:
+                problem = "Link da Amazon que não leva a um produto"
+            elif not amazon.configured():
+                problem = "Oferta da Amazon: falta a sua tag de Associados no servidor (AMAZON_TAG, ex.: seunome-20)"
+            open_url = product_url or link
         else:
             resolved = resolve_link(link, follow, social)
             if resolved is None:
@@ -197,7 +218,7 @@ def _store_items(db: Session, source: TelegramSource, message: Message, follow=f
         # Nada some sem aviso: a mensagem aparece em "Mensagens recebidas" com o motivo.
         item = TelegramItem(source_id=source.id, message_id=message.id, text=message.text[:4000], link=message.links[0][:2048],
                             posted_at=message.posted_at, status="skipped",
-                            detail="Sem link do Mercado Livre ou da Shopee (só ofertas dessas lojas são copiadas)")
+                            detail="Sem link do Mercado Livre, da Shopee ou da Amazon (só ofertas dessas lojas são copiadas)")
         try:
             with db.begin_nested():
                 db.add(item)
@@ -234,7 +255,7 @@ def poll_source(db: Session, source: TelegramSource, *, follow=follow_redirects,
             if item.status == "waiting":
                 created += 1
                 _queue_if_ready(db, item)
-    source.last_result = f"{len(fresh)} mensagem(ns) nova(s), {with_links} com link, {created} oferta(s) do Mercado Livre ou da Shopee"
+    source.last_result = f"{len(fresh)} mensagem(ns) nova(s), {with_links} com link, {created} oferta(s) para copiar"
     return created
 
 
@@ -320,7 +341,7 @@ def ingest_whatsapp(db: Session, source: TelegramSource, messages: list[dict], *
                 total += 1
                 _queue_if_ready(db, item)
     source.last_error = ""
-    source.last_result = (f"{len(messages)} mensagem(ns) lida(s), {new} nova(s), {links} com link, {total} oferta(s) do Mercado Livre ou da Shopee"
+    source.last_result = (f"{len(messages)} mensagem(ns) lida(s), {new} nova(s), {links} com link, {total} oferta(s) para copiar"
                           + (f". {no_time} sem horário reconhecido" if no_time else ""))
     source.last_message_id = int(now().timestamp())
     return total
@@ -655,7 +676,7 @@ def apply_capture(db: Session, item: TelegramItem, data, rng: random.Random | No
     if not url:
         where = getattr(data, "page_url", "") or ""
         item.status, item.detail = "skipped", ("O link abriu a vitrine do afiliado, não um produto" if "/social/" in where
-                                               else "O link não leva a uma página de produto do Mercado Livre") + (f" ({where[:400]})" if where else "")
+                                               else "O link não leva a uma página de produto da loja") + (f" ({where[:400]})" if where else "")
         return
     item.product_url = url
     original = normalize_product_url(url)
@@ -666,6 +687,9 @@ def apply_capture(db: Session, item: TelegramItem, data, rng: random.Random | No
                           category="", notes="Veio do Telegram", status="processing")
         db.add(product)
         db.flush()
+    if amazon.product_url(url) and not amazon.is_affiliate_link(product.affiliate_url):
+        # Amazon: o link é o do produto com a SUA tag (formato oficial dos Associados), nunca o de quem postou.
+        product.affiliate_url = amazon.affiliate_link(url) or product.affiliate_url
     data.affiliate_link = ""   # nunca grava o link que a página abriu (pode ser o do outro afiliado)
     save_capture(db, product, data)
     if not product.title:

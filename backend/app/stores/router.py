@@ -1,13 +1,14 @@
 """Lojas com API oficial: se as chaves estão no servidor e um teste de conexão. Nunca devolve as chaves."""
 from fastapi import APIRouter, HTTPException
-from app.stores import shopee
+from app.stores import amazon, shopee
 
 router = APIRouter(prefix="/api/stores", tags=["stores"])
 
 
 @router.get("")
 def stores_status():
-    return {"shopee": {"configured": shopee.configured()}}
+    # A tag da Amazon não é segredo (aparece em todo link); as chaves da Shopee nunca saem.
+    return {"shopee": {"configured": shopee.configured()}, "amazon": {"configured": amazon.configured(), "tag": amazon.tag()}}
 
 
 @router.post("/shopee/test")

@@ -78,7 +78,7 @@ def test_copied_shopee_offer_gets_my_link_and_price_check(env, monkeypatch):
         msg = "Fone por R$ 45 https://s.shopee.com.br/AbC123 e https://amzn.to/x"
         service.poll_source(db, source, reader=lambda *a: ([Message(2, msg, links_in(msg))], ""), follow=lambda u: [])
         db.commit()
-        item = db.query(TelegramItem).one()
+        item = db.query(TelegramItem).filter(TelegramItem.product_url.startswith("https://shopee")).one()
         assert item.status == "waiting" and item.product_url == "https://shopee.com.br/product/123456/987654321"
         assert service.next_due(db, 1) is None                       # a extensão não abre a Shopee
         assert service.process_shopee(db) == 1
@@ -129,7 +129,7 @@ def test_store_status_never_shows_keys(env, monkeypatch):
     client, _ = env
     monkeypatch.setenv("SHOPEE_APP_ID", "APP1"); monkeypatch.setenv("SHOPEE_APP_SECRET", "SEGREDO")
     r = client.get("/api/stores")
-    assert r.json() == {"shopee": {"configured": True}} and "SEGREDO" not in r.text
+    assert r.json()["shopee"] == {"configured": True} and "SEGREDO" not in r.text
     monkeypatch.setattr(shopee.requests, "post", lambda *a, **k: type("R", (), {"status_code": 200, "json": lambda self: {
         "data": {"productOfferV2": {"nodes": [{"productName": "Fone"}]}}}})())
     assert client.post("/api/stores/shopee/test").json() == {"ok": True, "sample": "Fone"}

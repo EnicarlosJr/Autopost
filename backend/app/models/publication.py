@@ -68,7 +68,16 @@ class Publication(Base):
     def outgoing_message(self) -> str:
         """O texto exatamente como vai para o grupo: com a identificação de publicidade no topo."""
         from app.publications.messages import normalize_offer_text, with_disclosure
-        return with_disclosure(normalize_offer_text(self.message or ""), self.style()["disclosure"])
+        text = with_disclosure(normalize_offer_text(self.message or ""), self.style()["disclosure"])
+        product = self.product
+        if product is not None and (product.marketplace == "Amazon" or "amazon.com.br" in (product.original_url or "")):
+            # Amazon sem a API de produtos: o preço vai com o horário em que foi visto (regra dos Associados).
+            from app.stores.amazon import price_stamp
+            stamp = price_stamp(product.captured_at if product.captured_at is None or product.captured_at.tzinfo
+                                else product.captured_at.replace(tzinfo=__import__("datetime").timezone.utc))
+            if stamp and stamp not in text:
+                text = f"{text.rstrip()}\n\n{stamp}"
+        return text
 
     @property
     def send_mode(self) -> str:

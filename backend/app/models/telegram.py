@@ -44,6 +44,8 @@ class TelegramSource(Base):
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
     last_result: Mapped[str] = mapped_column(Text, default="", server_default="")   # resumo da última leitura
+    # Últimas leituras (JSON, a mais nova primeiro): [{"at": ISO, "ok": bool, "text": resumo ou erro}]
+    read_log: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     # "instant": cada oferta entra na fila assim que é lida, no ritmo do canal.
     # "daily": as ofertas do dia ficam prontas e entram nos horários livres de cada grupo (agenda do grupo),
     # a melhor primeiro, como uma campanha. O que não couber até o fim do dia é descartado.

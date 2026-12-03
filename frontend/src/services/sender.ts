@@ -89,3 +89,10 @@ export function captureWithAffiliateLink(url: string): Promise<BrowserCapture & 
 export function runSchoolSearch(): Promise<{status?: string; skipped?: string; error?: string} | null> {
   return callExtension('runSchoolSearch', undefined, 240000);
 }
+
+export type WhatsAppReadResult = {read?: number; group?: string; created?: number; ok?: boolean; result?: string; skipped?: string; error?: string};
+
+/** "Ler agora" de um grupo do WhatsApp copiado: a extensão abre o grupo, lê e devolve o resultado. */
+export function readWhatsAppGroup(id: number): Promise<WhatsAppReadResult> {
+  return callExtension<WhatsAppReadResult>('readWhatsAppGroup', {id}, 120000);
+}

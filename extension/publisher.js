@@ -122,7 +122,7 @@ export async function prepareUpcoming() {
       .filter(p => needsAffiliateLink(p.product) && (!p.scheduled_at || new Date(p.scheduled_at).getTime() <= limit))
       .filter(p => Date.now() - (failedPrepare.get(p.id) || 0) > 10 * 60 * 1000)
       .sort((a, b) => new Date(a.scheduled_at || 0) - new Date(b.scheduled_at || 0))[0];
-    if (!next) return {skipped: 'none'};
+    if (!next) return await refreshUpcomingPrice();
     log('preparando link de afiliado com antecedência', next.id);
     try {
       const data = await captureProduct({url: next.product.original_url, affiliate: true});
@@ -139,6 +139,27 @@ export async function prepareUpcoming() {
     return {error: error.message || String(error)};
   } finally {
     preparing = false;
+  }
+}
+
+// Conferência antecipada do preço: as publicações que saem nos próximos 20 min e têm o preço lido há mais de
+// 15 min são relidas uma por vez, com folga. Na hora do envio o preço já está em dia (não atrasa o envio) e o
+// produto esgotado vai para Falhas antes de ocupar o horário do grupo.
+const PRICE_AHEAD_MINUTES = 20;
+const failedRefresh = new Map();   // product_id -> horário da falha
+async function refreshUpcomingPrice() {
+  const rows = await api(`/publications/groups/stale?ahead_minutes=${PRICE_AHEAD_MINUTES}&limit=10`);
+  const next = rows.find(r => Date.now() - (failedRefresh.get(r.product_id) || 0) > 10 * 60 * 1000);
+  if (!next) return {skipped: 'none'};
+  log('conferindo preço com antecedência', next.product_id, next.group_name);
+  try {
+    const data = await captureProduct({url: next.original_url, affiliate_url: next.affiliate_url});
+    await api(`/products/${next.product_id}/browser-data?queue_check=true`, {method: 'POST', body: data});
+    return {refreshed: next.product_id};
+  } catch (error) {
+    failedRefresh.set(next.product_id, Date.now());   // na hora do envio a conferência normal tenta de novo
+    log('falha ao conferir preço', next.product_id, error.message);
+    return {error: error.message};
   }
 }
 

@@ -1,5 +1,5 @@
 # Proxy de produção: HTTPS automático (Let's Encrypt) para os dois endereços do Autopost.
-# PANEL_DOMAIN: painel + API (só você usa). PUBLIC_DOMAIN: só as páginas dos pais e as fotos.
+# PANEL_DOMAIN: painel + API (só você usa). PUBLIC_DOMAIN: só as páginas dos pais, as páginas de grupo e as fotos.
 {
 	email {$ACME_EMAIL}
 }
@@ -16,7 +16,7 @@
 
 {$PANEL_DOMAIN} {
 	import seguranca
-	@api path /api/* /media/* /escolas /escolas/*
+	@api path /api/* /media/* /escolas /escolas/* /grupo/*
 	handle @api {
 		# O IP de quem conecta (o proxy sobrescreve o que o navegador mandar): base do limite de tentativas.
 		reverse_proxy api:8000 {
@@ -30,7 +30,7 @@
 
 {$PUBLIC_DOMAIN} {
 	import seguranca
-	@public path /escolas /escolas/* /media/products/*
+	@public path /escolas /escolas/* /grupo/* /media/products/*
 	handle @public {
 		reverse_proxy api:8000 {
 			header_up X-Forwarded-For {remote_host}

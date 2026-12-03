@@ -214,3 +214,24 @@ def test_reader_marks_mercado_pago_balance_price(browser):
     item = data["items"][0]
     assert item["price"] == 26.51 and item["original_price"] == 64.19 and item["regular_price"] == 33.14
     assert item["price_note"] == "com saldo no Mercado Pago"
+
+
+def test_whatsapp_read_returns_text_links_and_time_without_sender(browser):
+    """Copiar ofertas de um grupo: lê texto, links e horário das mensagens recebidas; as suas e quem postou ficam de fora."""
+    ctx, worker = browser
+    page = ctx.new_page(); page.goto("https://web.whatsapp.com/")
+    page.evaluate("""() => { const open = window.openChat; window.openChat = name => { open(name);
+      document.getElementById('msgs').innerHTML =
+        '<div data-id="false_55@g.us_AAA"><div class="copyable-text" data-pre-plain-text="[14:32, 02/12/2026] Fulano: ">'
+        + '<span class="selectable-text">Air fryer por R$ 299 <a href="https://meli.la/abc">https://meli.la/abc</a></span></div></div>'
+        + '<div data-id="true_55@g.us_BBB"><div class="copyable-text" data-pre-plain-text="[14:33, 02/12/2026] Eu: ">'
+        + '<span class="selectable-text">minha mensagem https://meli.la/eu</span></div></div>'; }; }""")
+    tab = _tab_id(worker, "https://web.whatsapp.com/*")
+    script = ("chrome.scripting.executeScript({target:{tabId:%d}, func: self.__autopostTest.sendInWhatsApp, "
+              "args:['Floripa 2032', '', false, false, '', true]}).then(r => r[0].result)") % tab
+    result = worker.evaluate(script)
+    sent = page.evaluate("window.SENT")
+    page.close()
+    assert result["ok"] and sent == []
+    assert result["messages"] == [{"id": "false_55@g.us_AAA", "text": "Air fryer por R$ 299 https://meli.la/abc",
+                                   "links": ["https://meli.la/abc"], "stamp": "14:32, 02/12/2026"}]

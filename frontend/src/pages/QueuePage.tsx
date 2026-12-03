@@ -13,8 +13,9 @@ import {BulkBar, ExpandAll, SelectAll, SelectMatching, fetchAllIds, inBatches, u
 import {GroupPicker, ProductPicker} from '../components/Fields';
 import {DeleteIcon, RefreshIcon, SearchIcon} from '../components/Icons';
 import type {Campaign} from '../types/campaign';
+import GroupQueue from '../components/GroupQueue';
 
-const TABS: [string, string][] = [['awaiting_approval', 'Aguardando aprovação'], ['approved', 'Prontas'], ['scheduled', 'Agendadas'], ['paused', 'Pausadas'],
+const TABS: [string, string][] = [['groups', 'Por grupo'], ['awaiting_approval', 'Aguardando aprovação'], ['approved', 'Prontas'], ['scheduled', 'Agendadas'], ['paused', 'Pausadas'],
   ['failed', 'Falhas'], ['sent', 'Enviadas'], ['cancelled', 'Canceladas']];
 const EDITABLE = ['pending', 'awaiting_approval', 'approved', 'scheduled', 'failed'];
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -73,7 +74,7 @@ export default function QueuePage() {
   const tab = TABS.some(([key]) => key === params.get('tab')) ? params.get('tab')! : 'awaiting_approval';
   const group = params.get('group') || '', campaign = params.get('campaign') || '';
   const [query, setQuery] = useState(''), [search, setSearch] = useState('');
-  const list = usePaged<Publication>('/publications', {status: tab, group_name: group || undefined, campaign_id: campaign || undefined, q: search || undefined});
+  const list = usePaged<Publication>('/publications', {status: tab === 'groups' ? 'approved' : tab, group_name: group || undefined, campaign_id: campaign || undefined, q: search || undefined});
   const [groups, setGroups] = useState<string[]>([]), [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [expanded, setExpanded] = useState<number[]>([]);
   const confirm = useConfirm();
@@ -166,6 +167,7 @@ export default function QueuePage() {
       {TABS.map(([key, label]) => <Tab key={key} value={key} label={<Badge color={key === 'failed' ? 'error' : 'primary'} badgeContent={summary[key] || 0} max={999} sx={{pr: 2.25, '& .MuiBadge-badge': {fontWeight: 700}}}>{label}</Badge>}/>)}
     </Tabs>
 
+    {tab === 'groups' ? <GroupQueue onOpen={(g, t) => setParams({tab: t, group: g})}/> : <>
     {tab === 'approved' && <Card sx={{mb: 2}}><CardContent>
       {!ext ? <Alert severity="warning">Extensão do Autopost não encontrada. Instale a pasta "extension" no Chrome e aperte F5.</Alert>
         : !ext.logged_in ? <Alert severity="warning">A extensão ainda não recebeu seu login. Aperte F5 nesta página.</Alert>
@@ -244,7 +246,7 @@ export default function QueuePage() {
       {CAN_APPROVE.includes(tab) && <Button size="small" variant="outlined" onClick={bulkApprove}>{tab === 'failed' ? 'Liberar para reenviar' : 'Aprovar'}</Button>}
       {CAN_CANCEL.includes(tab) && <Button size="small" variant="outlined" onClick={bulkCancel}>Remover da fila</Button>}
       {CAN_DELETE.includes(tab) && <Button size="small" variant="outlined" startIcon={<DeleteIcon/>} onClick={bulkDelete}>Excluir de vez</Button>}
-    </BulkBar>
+    </BulkBar></>}
     {confirm.dialog}
     <PublicationDialog draft={draft} onClose={() => setDraft(null)} onError={setError}
       onSaved={text => { setDraft(null); setNotice(text); reloadAll(); }}/>

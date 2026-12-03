@@ -42,7 +42,12 @@ Depois de atualizar os arquivos da extensão, clique em **Recarregar** no cartã
 
 1. **Cadastrar:** na página do produto, clique no raio, cole o link de afiliado, confira o grupo e clique em **Cadastrar e pôr na fila** (ou **Só cadastrar**). Também dá para colar os links em Produtos. A loja (Mercado Livre, Amazon, Magalu, Shopee) é identificada pelo link.
 2. **Mercado Livre:** a loja bloqueia acessos do servidor, então esses produtos ficam como "Aguardando navegador" e a extensão lê nome, imagem, preço, preço anterior e a condição ("no Pix") pelo seu navegador. Outras lojas são extraídas pelo servidor.
-3. **Fila:** abas Aguardando aprovação, Prontas, Agendadas, Falhas, Enviadas e Canceladas. Com "Exigir aprovação" desligado, as publicações já entram em Prontas.
+3. **Fila:** abas Por grupo, Aguardando aprovação, Prontas, Agendadas, Pausadas, Falhas, Enviadas e Canceladas. Com "Exigir aprovação" desligado, as publicações já entram em Prontas.
+   - **Por grupo:** um cartão por grupo do WhatsApp com enviadas hoje x limite do dia, prontas, agendadas, aguardando, pausadas, falhas de hoje, próximo envio e quantos produtos estão com preço velho (lido há mais de 15 min) ou esgotados. Clicar num número abre a aba já filtrada pelo grupo. Ações (no cartão ou em massa):
+     - **Reorganizar horários:** remarca o que espera no grupo (fora das campanhas, que seguem o próprio plano) nos próximos horários livres da agenda do grupo, na mesma ordem. Resolve ofertas de origens diferentes (copiadas, buscas, avulsas) saindo juntas.
+     - **Atualizar preços:** a extensão relê no Chrome os produtos com preço velho; esgotados vão para Falhas com o motivo.
+     - **Pausar / Retomar:** pausar desliga o grupo (nada novo entra: campanhas, ofertas copiadas) e põe o que esperava em Pausadas; retomar remarca tudo a partir de agora (campanha pausada continua pausada).
+   - **Conferência antecipada:** a extensão relê sozinha, uma por vez, o preço do que sai nos próximos 20 min quando a leitura tem mais de 15 min. Na hora do envio o preço já está em dia, e o esgotado vai para Falhas antes de ocupar o horário do grupo.
 4. **Enviar:** em Prontas, **Enviar agora**, **Enviar fila agora** ou ligue o **Envio automático**, que envia mesmo com o painel fechado (precisa do Chrome aberto com o WhatsApp Web). A mensagem vai só como texto, sem foto, colada na conversa como um Ctrl+V. Assim o WhatsApp aplica a formatação do modelo (`*negrito*`, `_itálico_`, `~riscado~`) e monta a prévia do link sozinho.
 5. **Preço conferido em todo envio:** antes de enviar, a extensão relê o produto na loja se a última leitura tiver mais de `PRICE_CHECK_MINUTES` (padrão 15 min, só para não reler o mesmo produto a cada grupo de uma rodada). Produto esgotado ou pausado vai para Falhas, com o motivo, em vez de sair. Mensagens no texto padrão recebem o preço novo; mensagens editadas à mão vão para Falhas com o aviso de que o preço mudou.
 
@@ -85,6 +90,38 @@ Um termo também pode ser **`ofertas do dia`** (botão "+ Ofertas do dia do ML")
 6. **Link de afiliado.** Logo antes de cada envio, a extensão abre o anúncio no seu Chrome, clica em **Compartilhar** (barra de afiliados do Mercado Livre) e usa o `meli.la` gerado, já com o preço conferido. Para isso, o Chrome precisa estar logado na sua conta de afiliado. Sem o link, a publicação vai para Falhas com o motivo.
 
 O histórico de preço de cada anúncio fica guardado. Use o fuso de `APP_TIMEZONE` (padrão `America/Sao_Paulo`) para os horários da agenda.
+
+## Copiar ofertas: canais do Telegram e grupos do WhatsApp
+
+Em **Copiar ofertas**, adicione canais do Telegram ou grupos do WhatsApp e escolha os grupos do WhatsApp que recebem. Cada oferta nova do canal vira uma publicação com **o seu modelo, o seu #publi e o seu link de afiliado**. O texto do canal não é copiado: ele só serve para achar o produto.
+
+1. **Canais públicos** (abrem em `t.me/nome`): o servidor lê a página pública `t.me/s/<canal>` a cada 2 min, sem login.
+2. **Canais e grupos privados**: conecte a sua conta em Telegram > "Sua conta do Telegram" (telefone, código e, se tiver, a senha de duas etapas) e escolha o canal na lista. Precisa de `TELEGRAM_API_ID` e `TELEGRAM_API_HASH` no `.env` (crie em my.telegram.org > API development tools). A conta é usada só para ler. A sessão fica no banco do servidor e nunca é devolvida pela API. "Desconectar" encerra a sessão no Telegram.
+3. **Do link ao produto.** Só links do Mercado Livre são copiados. Links de produto viram o endereço limpo (`/p/MLB…` ou `produto.mercadolivre.com.br/MLB-…`), **sem os parâmetros de afiliado de quem postou**. Encurtadores (bit.ly, meli.la…) são seguidos pelo servidor sem abrir a página final. Quando isso não basta, a extensão abre o link numa aba de fundo e lê o produto. Os links de outras lojas ficam de fora.
+4. **Leitura no Chrome.** A extensão lê nome, preço e foto (uma oferta por vez, antes das buscas). O seu `meli.la` é gerado pela preparação normal da fila, até 30 min antes do envio.
+5. **Como enviar** (em cada canal):
+   - **Como campanha** (padrão nos canais novos): as ofertas do dia ficam "Esperando horário do grupo" e entram nos horários livres de cada grupo, pela **agenda do grupo** (janela, limite por dia e intervalo, em Grupos e nichos; a mesma das campanhas). A cada horário livre entra a de **maior desconto** que o grupo ainda não recebeu; a publicação é criada até 10 min antes do horário, para dar tempo de gerar o `meli.la`. Ofertas de campanhas, buscas e outros canais dividem a agenda, sem encavalar. "Máximo deste canal por dia" limita quanto um canal ocupa de cada grupo. O que não couber até o fim do dia é descartado ("O dia acabou…"). A aba **Distribuição de hoje** mostra, por grupo, quantas esperam, quantas já entraram e o próximo horário livre. Grupo pausado na Fila não recebe nada.
+   - **Na hora:** cada oferta entra na fila assim que é lida, no ritmo do canal (abaixo).
+6. **Ritmo "na hora", por canal:** máximo por dia em cada grupo (padrão 20), intervalo mínimo entre ofertas do canal no mesmo grupo (padrão 15 min, mais uma variação aleatória) e janela de envio (padrão 8h–22h). Fora da janela ou do limite, a oferta fica em "Não copiada" com o motivo. Palavras proibidas descartam a mensagem.
+7. **Sem duplicar:** vale a regra de uma publicação ativa por produto e grupo (e 24 h para repostar). Oferta que espera leitura por mais de 3 h é descartada. Na primeira leitura de um canal, as mensagens antigas ficam de fora.
+
+8. **Grupos do WhatsApp como fonte** (tipo "Grupo do WhatsApp"): informe o nome exato de um grupo do qual você participa. A extensão abre esse grupo na sua aba do WhatsApp Web a cada 5 min no máximo, sem trazer a janela para a frente e nunca no meio de um envio. Ela lê as últimas 40 mensagens (abrindo o "Ler mais") e manda ao Autopost só o texto, os links e o horário. Nome e telefone de quem postou não saem da aba, e as suas próprias mensagens são ignoradas. Valem só as mensagens postadas depois que o grupo foi adicionado, nas últimas 3 h. Um grupo não pode copiar para ele mesmo. **Atenção:** ler grupos de forma automática é contra as regras do WhatsApp e soma risco ao seu número. A conversa aberta na aba muda durante a leitura.
+
+As publicações saem **já aprovadas** (envio automático): o envio segue a fila e o intervalo da extensão. Em **Mensagens recebidas** dá para ver a situação de cada oferta e, em massa, **Tentar de novo** ou **Ignorar**.
+
+## Páginas dos grupos (landing page com Pixel e API de Conversões da Meta)
+
+Em **Grupos e nichos > Páginas dos grupos**, cada grupo pode ter a sua página no ar pelo próprio Autopost, em `https://<PUBLIC_DOMAIN>/grupo/<endereço>/` (no computador: `http://localhost:8000/grupo/<endereço>/`). A página do BASE92 Casa está em `deploy/paginas/BASE92_Casa_site.zip`.
+
+1. **Nova página:** envie a pasta do site compactada em `.zip` (index.html + imagens + vídeo, até 40 MB), escolha o endereço (ex.: `casa`) e o grupo. O convite do grupo é lido do `chat.whatsapp.com/...` da página (ou digite outro). Os arquivos ficam no banco (entram no backup diário). Para trocar o site, **Editar > Enviar nova versão do site**.
+2. **Meta:** informe o **ID do Pixel** (Gerenciador de Eventos > Fontes de dados) e o **token da API de Conversões** (no mesmo lugar: Configurações > API de Conversões > Gerar token de acesso). O token fica só no servidor e nunca volta pela API.
+3. **O que é medido:**
+   - **Visita** (`PageView`): pelo Pixel no navegador e pela API de Conversões no servidor, com o mesmo `event_id` (a Meta conta uma vez só).
+   - **Clique em entrar no grupo** (`Lead`, ou outro evento padrão à sua escolha): todo link da página para `chat.whatsapp.com`, `wa.me` ou com a classe `js-link` passa por `/grupo/<endereço>/entrar`. O Pixel dispara o evento, o servidor registra o clique, manda o mesmo evento pela API de Conversões e abre o convite.
+   - A entrada de fato no grupo o WhatsApp não informa a ninguém: a conversão medida é o toque em "Entrar no grupo".
+4. **Números:** visitas, cliques e taxa de conversão por dia e por origem (`utm_source` e `utm_campaign`), e quantos cliques vieram de anúncio da Meta (`fbclid`). Use links com UTM fora dos anúncios: `…/grupo/casa/?utm_source=instagram&utm_campaign=bio`.
+5. **Testar:** preencha o **código de teste** (Gerenciador de Eventos > Testar eventos), clique em **Testar Meta** e abra a página: os eventos aparecem lá na hora. Apague o código depois; com ele, os eventos não contam nos relatórios.
+6. **LGPD:** nada de nome, telefone ou IP é guardado no Autopost. Para a Meta vão só os dados técnicos do navegador (IP, navegador e os cookies `_fbp`/`_fbc`), como em qualquer Pixel.
 
 ## Grupos e nichos, Meu perfil: categorias oficiais
 
@@ -237,6 +274,6 @@ pytest tests_e2e                            # extensão: leitura de preço, busc
 
 ## API
 
-REST em `/api`: `products` (inclui `/from-browser` e `/{id}/browser-data`), `publications` (inclui `/queue`, `/summary`, `/bulk/approve`, `/{id}/claim`, `/{id}/sent`, `/{id}/failed`), `automations/settings`, `searches` (inclui `/due`, `/{id}/run`, `/{id}/results`), `listings` (inclui `/approve`, `/accept-all`, `/discard`), `group-schedules`, `ml-categories` (inclui `/children`, `/search`, `/favorites`, `/sync`, `/import`), `niches`, `campaigns` (inclui `/options`, `/preview`, `/{id}/confirm`, `/pause`, `/resume`, `/cancel`, `/duplicate`, `/{id}/searches/{sid}/best`, `/{id}/searches/remove`), `publications/bulk/delete`, `listings/restore`, `DELETE automations/logs`, `automations/template-preview`, `automations/logs`, `auth/login`, `auth/password`. Listas aceitam `limit` e `offset` e devolvem o total no cabeçalho `X-Total-Count`.
+REST em `/api`: `products` (inclui `/from-browser` e `/{id}/browser-data`), `publications` (inclui `/queue`, `/summary`, `/bulk/approve`, `/{id}/claim`, `/{id}/sent`, `/{id}/failed`), `automations/settings`, `searches` (inclui `/due`, `/{id}/run`, `/{id}/results`), `listings` (inclui `/approve`, `/accept-all`, `/discard`), `group-schedules`, `ml-categories` (inclui `/children`, `/search`, `/favorites`, `/sync`, `/import`), `niches`, `campaigns` (inclui `/options`, `/preview`, `/{id}/confirm`, `/pause`, `/resume`, `/cancel`, `/duplicate`, `/{id}/searches/{sid}/best`, `/{id}/searches/remove`), `publications/bulk/delete`, `listings/restore`, `DELETE automations/logs`, `automations/template-preview`, `automations/logs`, `auth/login`, `auth/password`, `telegram` (inclui `/account`, `/account/code`, `/account/confirm`, `/dialogs`, `/sources`, `/sources/{id}/check`, `/items`, `/items/retry`, `/items/ignore`, `/due`, `/items/{id}/capture`, `/items/{id}/failed`, `/whatsapp/due`, `/sources/{id}/messages`). Listas aceitam `limit` e `offset` e devolvem o total no cabeçalho `X-Total-Count`.
 
 Após 5 senhas erradas em 15 minutos para o mesmo e-mail e IP, o login fica bloqueado temporariamente. Tokens de usuários desativados deixam de valer na hora.

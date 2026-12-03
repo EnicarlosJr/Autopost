@@ -38,6 +38,8 @@ services:
       TOKEN_HOURS: ${TOKEN_HOURS:-168}
       REPOST_WINDOW_HOURS: ${REPOST_WINDOW_HOURS:-24}
       PRICE_CHECK_MINUTES: ${PRICE_CHECK_MINUTES:-15}
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
     volumes:
       - product_media:/app/storage/products
     ports: ["8000:8000"]
@@ -63,6 +65,8 @@ services:
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8000}
       REPOST_WINDOW_HOURS: ${REPOST_WINDOW_HOURS:-24}
       PRICE_CHECK_MINUTES: ${PRICE_CHECK_MINUTES:-15}
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
     volumes:
       - product_media:/app/storage/products
     depends_on:

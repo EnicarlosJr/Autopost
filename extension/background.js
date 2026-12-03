@@ -4,6 +4,7 @@ import {getConfig, isAllowedPanel, setConfig, MIN_INTERVAL_SECONDS} from './conf
 import {prepareUpcoming, processQueueOnce, sendPublication} from './publisher.js';
 import {isSearching, runDueCampaignSearch, runDueSchoolSearch, runDueSearch} from './searcher.js';
 import {syncCategories} from './catalog.js';
+import {isReadingTelegram, runDueTelegram, runDueWhatsAppRead} from './telegram.js';
 import {isRefreshingLists, refreshNextListProduct} from './schoollists.js';
 import {isSending, nextSendIn, sendToWhatsApp, whatsappTab, __test_sendInWhatsApp} from './whatsapp.js';
 import {api, apiBase64, refreshTokenIfDue} from './api.js';
@@ -48,6 +49,13 @@ chrome.alarms.onAlarm.addListener(async alarm => {
   // Sem envio agora: prepara o link de afiliado da próxima publicação e, se não havia nada, roda as buscas.
   const prepared = await prepareUpcoming();
   if (prepared?.prepared || prepared?.skipped === 'busy') return;
+  // Ofertas do Telegram envelhecem rápido: leem antes das buscas.
+  if (!isSending() && !isSearching() && !isRefreshingLists() && !isReadingTelegram()) {
+    const telegram = await runDueTelegram();
+    if (telegram && !telegram.skipped) return;
+    const copied = await runDueWhatsAppRead();
+    if (copied && !copied.skipped) return;
+  }
   // Buscas só rodam quando não há envio em andamento. As da campanha têm prioridade.
   if (!isSending() && !isSearching() && !isRefreshingLists()) {
     const campaign = await runDueCampaignSearch();
@@ -91,6 +99,7 @@ async function handle(message, sender) {
       return campaign?.skipped === 'none' ? runDueSearch() : campaign;
     }
     case 'syncCategories': return syncCategories();
+    case 'runTelegram': return runDueTelegram();
     case 'refreshListProduct': return refreshNextListProduct({force: true});
     case 'runSchoolSearch': {
       // Pedido pelo painel ("Buscar equivalentes"): roda agora se não há outra busca em andamento.

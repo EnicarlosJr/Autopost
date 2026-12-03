@@ -293,8 +293,11 @@ def group_schedule(db: Session, group_name: str) -> GroupSchedule:
                                      gap_minutes=40, repost_days=7)
 
 
-def next_slots(db: Session, group_name: str, count: int, start: datetime | None = None) -> list[datetime]:
-    """Próximos horários livres do grupo, respeitando janela, limite diário e intervalo."""
+def next_slots(db: Session, group_name: str, count: int, start: datetime | None = None,
+               exclude_ids: set[int] | None = None) -> list[datetime]:
+    """Próximos horários livres do grupo, respeitando janela, limite diário e intervalo.
+
+    `exclude_ids`: publicações que vão ser remarcadas (não ocupam horário)."""
     schedule = group_schedule(db, group_name)
     zone = local_zone()
     gap = timedelta(minutes=max(1, schedule.gap_minutes))
@@ -304,7 +307,8 @@ def next_slots(db: Session, group_name: str, count: int, start: datetime | None 
                       .where(Publication.group_name == group_name,
                              Publication.status.in_(("scheduled", "approved", "sending", "sent")),
                              func.coalesce(Publication.sent_at, Publication.scheduled_at, Publication.approved_at)
-                             >= now() - timedelta(days=1))).all()
+                             >= now() - timedelta(days=1),
+                             Publication.id.notin_(exclude_ids or {0}))).all()
     taken = []
     for status, scheduled_at, approved_at, sent_at in rows:
         moment = sent_at if status == "sent" else (scheduled_at or approved_at)

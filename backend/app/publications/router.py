@@ -142,6 +142,42 @@ def send_queue(group_name: str | None = None, limit: int = 50, db: Session = Dep
     stmt = stmt.order_by(func.coalesce(Publication.scheduled_at, Publication.approved_at, Publication.created_at), Publication.id)
     return list(db.scalars(stmt.limit(max(1, min(limit, 200)))))
 
+class GroupAction(BaseModel):
+    group: str = Field(min_length=1, max_length=160)
+
+@router.get("/groups")
+def groups_overview(db: Session = Depends(get_db)):
+    """Fila por grupo: o que espera, próximo envio, enviadas hoje x limite, preços velhos e esgotados."""
+    from app.publications import groups
+    return groups.overview(db)
+
+@router.get("/groups/stale")
+def groups_stale(group: str | None = None, ahead_minutes: int | None = None, limit: int = 50, db: Session = Depends(get_db)):
+    """Produtos da fila com o preço lido há mais de PRICE_CHECK_MINUTES (a extensão ou o painel releem)."""
+    from app.publications import groups
+    return groups.stale_products(db, group or None, ahead_minutes, max(1, min(limit, 200)))
+
+@router.post("/groups/respace")
+def groups_respace(data: GroupAction, db: Session = Depends(get_db)):
+    from app.publications import groups
+    result = groups.respace(db, data.group.strip())
+    db.commit()
+    return result
+
+@router.post("/groups/pause")
+def groups_pause(data: GroupAction, db: Session = Depends(get_db)):
+    from app.publications import groups
+    paused = groups.pause(db, data.group.strip())
+    db.commit()
+    return {"paused": paused}
+
+@router.post("/groups/resume")
+def groups_resume(data: GroupAction, db: Session = Depends(get_db)):
+    from app.publications import groups
+    result = groups.resume(db, data.group.strip())
+    db.commit()
+    return result
+
 @router.get("", response_model=list[PublicationRead])
 def list_publications(response: Response, status: str | None = None, group_name: str | None = None,
                       campaign_id: int | None = None, q: str | None = None, sort: str = "default",

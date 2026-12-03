@@ -4,6 +4,7 @@ export type SchoolOption = {
   slot: number; label: string; buy_qty: number; watch: boolean; last_error: string;
   /** Quantidade calculada pelo pedido da escola x embalagem do anúncio (falso quando você digitou). */
   qty_auto: boolean; auto_qty: number | null; qty_note: string;
+  auto: boolean;   // escolhida pelo piloto automático (a busca do dia pode trocar); falso = fixada por você
   product_id: number; title: string; status: string; price: number | null; original_price: number | null; price_note: string;
   store: string; image_url: string; image_source_url: string; original_url: string; affiliate_url: string;
   has_affiliate_link: boolean; catalog_id: string; captured_at: string | null;
@@ -21,11 +22,11 @@ export type SchoolSuggestion = {
 export type SchoolSearch = {
   id: number; status: 'queued' | 'running' | 'done' | 'no_results' | 'failed'; reason: string; error: string;
   created_at: string | null; finished_at: string | null; result_count: number; accepted: number; rejected: number;
-  reasons: Record<string, number>; slots: Record<string, SchoolSuggestion[]>; cheaper: SchoolSuggestion[];
+  reasons: Record<string, number>; slots: Record<string, SchoolSuggestion[]>; cheaper: SchoolSuggestion[]; auto_changes?: number;
 };
 
 export type SharedProductUse = {list_id: number; school: string; grade: string; year: number; item_id: number; item_name: string; slot: number; label: string};
-export type SharedProduct = Omit<SchoolOption, 'slot' | 'label' | 'buy_qty' | 'qty_auto' | 'auto_qty' | 'qty_note' | 'watch'> & {uses: SharedProductUse[]; errors: string[]};
+export type SharedProduct = Omit<SchoolOption, 'slot' | 'label' | 'buy_qty' | 'qty_auto' | 'auto_qty' | 'qty_note' | 'watch' | 'auto'> & {uses: SharedProductUse[]; errors: string[]};
 
 /** O mesmo item (mesmo nome e cor) em outra lista sua. */
 export type SameItem = {item_id: number; list_id: number; school: string; grade: string; year: number; section: SchoolSection; linked: boolean; options: number};
@@ -48,4 +49,13 @@ export type SchoolList = SchoolListSummary & {items: SchoolItem[]};
 export type SchoolVisitor = {
   id: number; list_id: number | null; school: string; student_name: string; turma: string; visits: number;
   created_at: string | null; last_seen_at: string | null;
+};
+
+export type AutopilotPlace = {list_id: number; item_id: number; school: string; grade: string};
+export type Autopilot = {
+  enabled: boolean; round_start: string; requests: number; items: number; searched_today: number; queued: number; failed_today: number;
+  auto_options: number; pinned_options: number;
+  empty: {name: string; color: string; requested: string; where: AutopilotPlace[]; search: string | null; error: string; rejected: Record<string, number>}[];
+  pinned_unavailable: {name: string; item_id: number; list_id: number; slot: number; title: string; school: string; grade: string}[];
+  missing_links: {product_id: number; title: string; original_url: string; affiliate_url: string; items: number}[];
 };

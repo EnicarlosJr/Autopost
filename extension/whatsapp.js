@@ -64,10 +64,30 @@ export async function sendToWhatsApp({group, message, useOpenChat = false, image
   }
 }
 
+/** Lê as mensagens recentes de um grupo de origem (copiar ofertas). Não traz a janela para a frente e não envia nada.
+ * Devolve só o texto, os links e o horário de cada mensagem: quem postou não sai da aba. */
+export async function readFromWhatsApp({group}) {
+  group = (group || '').trim();
+  if (!group) throw new Error('Grupo de origem vazio.');
+  if (busy) throw new Error('O WhatsApp está ocupado com um envio.');
+  const tab = await whatsappTab();
+  if (!tab) throw new Error('Abra o WhatsApp Web (web.whatsapp.com) em uma aba deste navegador.');
+  if (tab.discarded) throw new Error('A aba do WhatsApp Web foi suspensa pelo navegador. Clique nela para recarregar.');
+  busy = true;
+  try {
+    const [injection] = await chrome.scripting.executeScript({target: {tabId: tab.id}, func: sendInWhatsApp, args: [group, '', false, false, '', true]});
+    const result = injection?.result;
+    if (!result?.ok) throw new Error(result?.error || 'O WhatsApp Web não respondeu à leitura.');
+    return result.messages || [];
+  } finally {
+    busy = false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Executada DENTRO da aba do WhatsApp Web. Precisa ser autocontida (sem imports).
 // ---------------------------------------------------------------------------
-async function sendInWhatsApp(group, message, useOpenChat, dryRun = false, imageBase64 = '') {
+async function sendInWhatsApp(group, message, useOpenChat, dryRun = false, imageBase64 = '', readOnly = false) {
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const visible = el => Boolean(el) && el.getClientRects().length > 0;
   // Ignora maiúsculas, espaços repetidos e caracteres invisíveis (comuns em nomes com emoji).
@@ -145,29 +165,32 @@ async function sendInWhatsApp(group, message, useOpenChat, dryRun = false, image
   try {
     // Página oculta (janela coberta por outro programa, minimizada ou tela bloqueada): o Chrome congela
     // o WhatsApp e nada funciona direito. Espera até 8 s ela aparecer; se não, desiste sem mexer em nada.
-    for (let end = Date.now() + 8000; document.visibilityState === 'hidden' && Date.now() < end;) await sleep(250);
-    if (document.visibilityState === 'hidden') {
+    for (let end = Date.now() + 8000; !readOnly && document.visibilityState === 'hidden' && Date.now() < end;) await sleep(250);
+    if (!readOnly && document.visibilityState === 'hidden') {
       return {ok: false, code: 'hidden', error: 'A janela do WhatsApp estava escondida atrás de outro programa, minimizada ou com a tela bloqueada, e o Chrome congela a página nessa situação. Nada foi enviado. Veja a dica "janela coberta" no README.'};
     }
     await waitFor(() => document.querySelector('#pane-side') || document.querySelector('#side'), 30000,
       'O WhatsApp Web não está carregado. Abra a aba e leia o QR Code se for preciso.');
 
-    const target = norm(group);
+    // Nome de grupo: além do norm, ignora emojis. O WhatsApp mostra o emoji como texto na lista e como
+    // imagem no topo da conversa, então "Grupo 📚" e "Grupo" precisam ser o mesmo nome.
+    const groupNorm = s => norm(norm(s).replace(/[\p{Extended_Pictographic}\u20E3]/gu, ' '));
+    const target = groupNorm(group);
     const nameOf = el => el.getAttribute('title') || el.textContent || '';
     // Nomes de conversas visíveis fora da conversa aberta (lista lateral e resultados de busca).
     const chatNames = () => [...document.querySelectorAll('span[title], span[dir="auto"], div[title]')]
       .filter(e => visible(e) && !e.closest('#main') && !e.closest('footer') && nameOf(e).trim().length > 0 && nameOf(e).length < 120);
     const findRow = () => {
-      const match = chatNames().find(e => norm(nameOf(e)) === target);
+      const match = chatNames().find(e => groupNorm(nameOf(e)) === target);
       return match && (match.closest('[role="listitem"], [role="row"], [role="gridcell"], [tabindex]') || match);
     };
     const headerName = () => {
       const header = document.querySelector('#main header');
       if (!header) return '';
       const names = [...header.querySelectorAll('span[title], span[dir="auto"], div[title]')].map(nameOf).filter(t => t.trim());
-      return names.find(t => norm(t) === target) || names[0] || '';
+      return names.find(t => groupNorm(t) === target) || names[0] || '';
     };
-    const isTargetOpen = () => norm(headerName()) === target;
+    const isTargetOpen = () => groupNorm(headerName()) === target;
 
     if (useOpenChat) {
       // 1. Modo "conversa aberta": não busca nada, só confere o nome no topo da conversa.
@@ -200,6 +223,31 @@ async function sendInWhatsApp(group, message, useOpenChat, dryRun = false, image
       await waitFor(isTargetOpen, 10000, '').catch(() => {
         throw new Error(`A conversa aberta é "${headerName() || 'desconhecida'}", não "${group}". Nada foi enviado.`);
       });
+    }
+    if (readOnly) {
+      // Leitura (copiar ofertas de um grupo): só texto, links e horário. Mensagens suas (data-id "true_") ficam de fora.
+      await waitFor(() => document.querySelector('#main [data-id]'), 15000, 'A conversa abriu, mas as mensagens não carregaram.');
+      await sleep(1500);
+      const rows = () => [...document.querySelectorAll('#main [data-id]')].filter(el => !el.parentElement?.closest('[data-id]'));
+      // "Ler mais": abre o texto inteiro das mensagens longas (o link costuma ficar no fim).
+      for (const row of rows().slice(-40)) {
+        for (const more of row.querySelectorAll('[role="button"], span, div')) {
+          if (/^(ler mais|read more)$/i.test((more.innerText || '').trim())) click(more);
+        }
+      }
+      await sleep(600);
+      const messages = [];
+      for (const row of rows().slice(-40)) {
+        const id = row.getAttribute('data-id') || '';
+        if (!id || id.startsWith('true_')) continue;
+        const copyable = row.querySelector('.copyable-text[data-pre-plain-text]') || row.querySelector('[data-pre-plain-text]');
+        const stamp = ((copyable?.getAttribute('data-pre-plain-text') || '').match(/\[([^\]]+)\]/) || [])[1] || '';
+        const body = copyable?.querySelector('.selectable-text') || copyable || row.querySelector('.selectable-text');
+        const text = (body?.innerText || '').trim();
+        const links = [...row.querySelectorAll('a[href^="http"]')].map(a => a.href);
+        if (stamp && (text || links.length)) messages.push({id, text: text.slice(0, 8000), links: [...new Set(links)].slice(0, 20), stamp});
+      }
+      return {ok: true, messages};
     }
     const composer = await waitFor(() => [...document.querySelectorAll('#main footer div[contenteditable="true"]')].find(visible),
       10000, 'Não encontrei a caixa de mensagem da conversa.');

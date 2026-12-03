@@ -285,16 +285,11 @@ def buying(reference: dict, c: dict) -> dict:
             "cost": round(price * qty, 2) if price is not None else float("inf")}
 
 
-def pick(reference: dict, candidates: list[dict], existing: list[dict], empty_slots: list[int],
-         reference_catalog: str = "", suspicious=None) -> dict:
-    """Escolhe as sugestões.
-
-    candidates: anúncios lidos (listing_id, url, title, price, rating, sold, official_store, fulfillment,
-    free_shipping, catalog_product_id, ...). existing: opções já escolhidas ({slot, price, url, catalog_id}).
-    Devolve {"slots": {"0": [...]}, "cheaper": [...], "accepted": n, "rejected": n, "reasons": {...}}.
-    """
-    taken_urls = {e.get("url") for e in existing if e.get("url")}
-    taken_catalogs = {e.get("catalog_id") for e in existing if e.get("catalog_id")}
+def accept(reference: dict, candidates: list[dict], taken_urls: set | None = None, taken_catalogs: set | None = None,
+           reference_catalog: str = "", suspicious=None) -> tuple[list[dict], Counter]:
+    """Anúncios que cumprem o pedido (mesmo produto, medida, cor, confiabilidade), com nota e custo.
+    Do mesmo produto de catálogo fica só a oferta mais barata."""
+    taken_urls, taken_catalogs = taken_urls or set(), taken_catalogs or set()
     reasons: Counter = Counter()
     accepted, seen_catalog = [], {}
     for c in candidates:
@@ -328,6 +323,46 @@ def pick(reference: dict, candidates: list[dict], existing: list[dict], empty_sl
                 continue
             seen_catalog[key] = entry
         accepted.append(entry)
+    return accepted, reasons
+
+
+def auto_choice(accepted: list[dict], current: list[dict], n: int) -> list[dict]:
+    """Piloto automático: as n opções de menor custo para cumprir o pedido.
+
+    accepted: anúncios aprovados por accept() (url, catalog_product_id, cost, score).
+    current: opções automáticas que já estão no item ({url, catalog_id, cost, current: True, ...}).
+    Uma opção atual só sai se aparecer outra ao menos 3% mais barata (o preço oscila: evita trocar toda hora).
+    Nunca repete o mesmo anúncio nem o mesmo produto de catálogo.
+    """
+    if n <= 0:
+        return []
+    pool = [dict(c, current=True) for c in current if c.get("cost") is not None]
+    current_urls = {c["url"] for c in pool}
+    pool += [a for a in accepted if a.get("url") not in current_urls and a.get("cost") is not None]
+    rank = lambda r: (r["cost"] * (1 - CHEAPER_MIN_GAIN) if r.get("current") else r["cost"], -(r.get("score") or 0))
+    chosen, urls, catalogs = [], set(), set()
+    for row in sorted(pool, key=rank):
+        catalog = row.get("catalog_product_id") or row.get("catalog_id")
+        if row["url"] in urls or (catalog and catalog in catalogs):
+            continue
+        chosen.append(row); urls.add(row["url"])
+        if catalog:
+            catalogs.add(catalog)
+        if len(chosen) == n:
+            break
+    return chosen
+
+
+def pick(reference: dict, candidates: list[dict], existing: list[dict], empty_slots: list[int],
+         reference_catalog: str = "", suspicious=None) -> dict:
+    """Escolhe as sugestões.
+
+    candidates: anúncios lidos (listing_id, url, title, price, rating, sold, official_store, fulfillment,
+    free_shipping, catalog_product_id, ...). existing: opções já escolhidas ({slot, price, url, catalog_id}).
+    Devolve {"slots": {"0": [...]}, "cheaper": [...], "accepted": n, "rejected": n, "reasons": {...}}.
+    """
+    accepted, reasons = accept(reference, candidates, {e.get("url") for e in existing if e.get("url")},
+                               {e.get("catalog_id") for e in existing if e.get("catalog_id")}, reference_catalog, suspicious)
 
     # Tudo pelo custo de cumprir o pedido: kit com 12 a R$ 10 ganha de 4 unidades a R$ 3.
     prices = [e.get("cost", e.get("price")) for e in existing if e.get("cost", e.get("price")) is not None]

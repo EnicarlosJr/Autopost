@@ -18,6 +18,7 @@ import QueuePage from './QueuePage';
 import SearchesPage from './SearchesPage';
 import {SchoolListEditor, SchoolListsPage, SchoolProductsPage} from './SchoolListsPage';
 import RadarPage from './RadarPage';
+import TelegramPage from './TelegramPage';
 import SchoolVisitorsPage from './SchoolVisitorsPage';
 
 const DRAWER = 248;
@@ -55,7 +56,8 @@ type Counts = {listings: number; approval: number; failed: number};
 type NavItem = {label: string; to: string; also?: string[]; count?: (c: Counts) => number; alert?: (c: Counts) => boolean};
 const NAV: {group: string; items: NavItem[]}[] = [
   {group: 'Encontrar', items: [{label: 'Ofertas do dia', to: '/radar'},
-    {label: 'Buscas automáticas', to: '/searches', also: ['/listings'], count: c => c.listings}]},
+    {label: 'Buscas automáticas', to: '/searches', also: ['/listings'], count: c => c.listings},
+    {label: 'Copiar ofertas', to: '/telegram'}]},
   {group: 'Publicar', items: [{label: 'Campanhas', to: '/campaigns'},
     // Falhas ficam dentro da Fila: o número fica vermelho quando há falha.
     {label: 'Fila', to: '/queue', count: c => c.failed || c.approval, alert: c => c.failed > 0},
@@ -159,6 +161,7 @@ function Shell({email, onLogout}: {email: string; onLogout: () => void}) {
           <Route path="/campaigns/new" element={<CampaignEditor key="new"/>}/>
           <Route path="/campaigns/:id/edit" element={<CampaignEditor/>}/>
           <Route path="/radar" element={<RadarPage/>}/>
+          <Route path="/telegram" element={<TelegramPage/>}/>
           <Route path="/school-lists" element={<SchoolListsPage/>}/>
           <Route path="/school-lists/visitors" element={<SchoolVisitorsPage/>}/>
           <Route path="/school-lists/products" element={<SchoolProductsPage/>}/>

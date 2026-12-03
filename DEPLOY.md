@@ -23,7 +23,7 @@ Dois endereços (subdomínios do seu domínio), os dois com HTTPS automático (C
 | Endereço | Exemplo | O que abre |
 | --- | --- | --- |
 | `PANEL_DOMAIN` | `painel.seudominio.com.br` | Painel e API (com login). Só você usa. |
-| `PUBLIC_DOMAIN` | `listas.seudominio.com.br` | Só as páginas dos pais (`/escolas/...`) e as fotos. Painel, API e documentação dão 404 aqui. |
+| `PUBLIC_DOMAIN` | `listas.seudominio.com.br` | Só as páginas dos pais (`/escolas/...`), as páginas dos grupos (`/grupo/...`) e as fotos. Painel, API e documentação dão 404 aqui. |
 
 Banco, Redis e API não têm porta aberta: só o Caddy escuta (80 e 443). A documentação da API (`/docs`) fica desligada. A API não sobe com segredo de exemplo ou fraco.
 

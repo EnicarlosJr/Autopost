@@ -199,18 +199,41 @@ def test_whatsapp_group_as_source(env):
              "stamp": stamp(now)},
             {"id": "false_1@g.us_C", "text": "sem link", "stamp": stamp(now)}]
     msgs.append({"id": "false_1@g.us_D", "text": "hora estranha", "stamp": "ontem"})
-    assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 1}
-    assert client.get("/api/telegram/sources").json()[0]["last_result"] == (
-        "4 mensagem(ns) lida(s), 2 nova(s), 1 com link, 1 oferta(s) do Mercado Livre. 1 sem horário reconhecido")
+    summary = "4 mensagem(ns) lida(s), 2 nova(s), 1 com link, 1 oferta(s) do Mercado Livre. 1 sem horário reconhecido"
+    assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 1, "ok": True, "result": summary}
+    row = client.get("/api/telegram/sources").json()[0]
+    assert row["last_result"] == summary and row["read_log"][0]["text"] == summary and row["late_minutes"] is None
     # Lida de novo (mesmas mensagens na tela): não duplica.
-    assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json() == {"created": 0}
+    assert client.post(f"/api/telegram/sources/{sid}/messages", json={"messages": msgs}).json()["created"] == 0
     item = client.get("/api/telegram/items").json()[0]
     assert item["product_url"] == "https://www.mercadolivre.com.br/p/MLB200200" and item["status"] == "waiting"
     # Erro na leitura fica no canal; "Ler agora" libera uma nova leitura.
     client.post(f"/api/telegram/sources/{sid}/messages", json={"error": "Não encontrei a conversa"})
-    assert client.get("/api/telegram/sources").json()[0]["last_error"] == "Não encontrei a conversa"
+    row = client.get("/api/telegram/sources").json()[0]
+    assert row["last_error"] == "Não encontrei a conversa" and [e["ok"] for e in row["read_log"]] == [False, True, True]
     assert client.post(f"/api/telegram/sources/{sid}/check").json()["waiting_extension"]
     assert client.get("/api/telegram/whatsapp/due").json()["id"] == sid
+    # "Ler agora" pelo painel: a extensão pede este grupo e lê já, mesmo lido há pouco.
+    assert client.get(f"/api/telegram/whatsapp/due?source={sid}").json()["id"] == sid
+
+
+def test_whatsapp_photo_caption_has_only_the_hour():
+    """Foto com legenda: o WhatsApp Web mostra só a hora do balão. Vale hoje (ou ontem, se a hora ainda não chegou)."""
+    at = datetime(2026, 12, 2, 18, 0, tzinfo=timezone.utc)                       # 15:00 em Brasília
+    assert service.whatsapp_time("14:32", at) == datetime(2026, 12, 2, 17, 32, tzinfo=timezone.utc)
+    assert service.whatsapp_time("2:32 PM", at) == datetime(2026, 12, 2, 17, 32, tzinfo=timezone.utc)
+    assert service.whatsapp_time("23:50", at) == datetime(2026, 12, 2, 2, 50, tzinfo=timezone.utc)   # ontem, 23:50
+    assert service.whatsapp_time("25:00", at) is None
+
+
+def test_ml_links_without_https_and_redirect_pages():
+    from app.telegram.parsing import links_in, page_redirect
+    assert links_in("🔥 Air fryer\nmeli.la/2AbC\nOutro: mercadolivre.com/sec/1xY.") == ["https://meli.la/2AbC", "https://mercadolivre.com/sec/1xY"]
+    assert links_in("https://meli.la/x e email@meli.la/y") == ["https://meli.la/x"]
+    assert page_redirect('<meta http-equiv="refresh" content="0; url=https://meli.la/abc">') == "https://meli.la/abc"
+    assert page_redirect('<script>window.location.replace("https://mercadolivre.com/sec/xx")</script>') == "https://mercadolivre.com/sec/xx"
+    assert page_redirect('<a href="https://produto.mercadolivre.com.br/MLB-123">ver</a>') == "https://produto.mercadolivre.com.br/MLB-123"
+    assert page_redirect("<p>nada</p>") is None
 
 
 FIXTURES = __import__("pathlib").Path(__file__).parent / "fixtures"
@@ -251,3 +274,44 @@ def test_capture_on_social_page_finds_product_and_reads_again(env):
         service.apply_capture(db, other, Data(), social=lambda url: None)
         assert other.status == "skipped" and other.detail.startswith("O link abriu a vitrine do afiliado")
         assert "ref=abc" in other.detail
+
+
+def test_follow_redirects_through_page_redirect(monkeypatch):
+    """Encurtador que redireciona pela página (200 + meta refresh) também chega ao Mercado Livre."""
+    class R:
+        def __init__(self, status, location="", html="", ctype="text/html"):
+            self.status_code, self.headers, self.text = status, {"location": location, "content-type": ctype}, html
+        def close(self):
+            pass
+    pages = {"https://promo.link/a": R(200, html='<meta http-equiv="refresh" content="0;url=https://meli.la/abc">'),
+             "https://meli.la/abc": R(302, "https://www.mercadolivre.com.br/x/p/MLB555555?matt_word=ze")}
+    monkeypatch.setattr(service.requests, "get", lambda url, **kw: pages[url])
+    assert service.follow_redirects("https://promo.link/a") == ["https://meli.la/abc", "https://www.mercadolivre.com.br/x/p/MLB555555?matt_word=ze"]
+    assert service.resolve_link("https://promo.link/a") == ("https://www.mercadolivre.com.br/p/MLB555555",) * 2
+
+
+def test_distribution_by_group_with_its_messages(env):
+    client, Session = env
+    with Session() as db:
+        a = TelegramSource(owner_id=1, kind="public", channel="canala", title="Canal A", groups='["Ofertas", "VIP"]', mode="instant")
+        b = TelegramSource(owner_id=1, kind="public", channel="canalb", title="Canal B", groups='["VIP"]', mode="daily")
+        db.add_all([a, b]); db.flush()
+        product = Product(original_url="https://www.mercadolivre.com.br/p/MLB1", affiliate_url="https://meli.la/1", marketplace="mercadolivre",
+                          title="Fone", status="processed")
+        db.add(product); db.flush()
+        pub = Publication(product_id=product.id, message="Fone", group_name="VIP", status="approved")
+        db.add(pub); db.flush()
+        db.add_all([TelegramItem(source_id=a.id, message_id=1, link="https://meli.la/1", status="queued", product_id=product.id,
+                                 publication_ids=json.dumps([pub.id])),
+                    TelegramItem(source_id=b.id, message_id=2, link="https://meli.la/2", status="skipped", detail="Sem link do Mercado Livre")])
+        db.commit()
+    overview = {r["group"]: r for r in client.get("/api/telegram/today").json()}
+    assert set(overview) == {"Ofertas", "VIP"}                          # canais "na hora" também aparecem
+    assert overview["VIP"]["received"] == 2 and overview["VIP"]["queued_today"] == 1 and overview["VIP"]["skipped"] == 1
+    assert overview["Ofertas"]["received"] == 1 and overview["Ofertas"]["queued_today"] == 0
+    assert [s["title"] for s in overview["VIP"]["sources"]] == ["Canal A", "Canal B"]
+    vip = client.get("/api/telegram/items?group=vip&today=true")
+    assert vip.headers["X-Total-Count"] == "2"
+    sent = next(i for i in vip.json() if i["status"] == "queued")["sent_to"]
+    assert sent[0]["group"] == "VIP" and sent[0]["status"] == "approved"
+    assert client.get("/api/telegram/items?group=Ofertas").headers["X-Total-Count"] == "1"

@@ -29,12 +29,16 @@ def channel_username(value: str) -> str | None:
 
 
 _URL = re.compile(r"https?://[^\s<>\"'()\[\]{}]+", re.I)
+# Link do Mercado Livre escrito sem "https://" (ex.: "meli.la/2AbC" ou "mercadolivre.com/sec/1xY").
+_BARE_ML = re.compile(r"(?<![\w./@-])((?:www\.|[a-z0-9-]+\.)?(?:meli\.la|mercadolivre\.com(?:\.br)?|mercadolibre\.com)/[^\s<>\"'()\[\]{}]+)", re.I)
 
 
 def links_in(text: str, hrefs: list[str] | None = None) -> list[str]:
-    """Links da mensagem, na ordem, sem repetir. Os do texto e os dos botões/hiperlinks."""
+    """Links da mensagem, na ordem, sem repetir. Os do texto (com ou sem "https://", no caso do Mercado Livre)
+    e os dos botões/hiperlinks."""
     found: list[str] = []
-    for raw in [*_URL.findall(text or ""), *(hrefs or [])]:
+    bare = ["https://" + m for m in _BARE_ML.findall(_URL.sub(" ", text or ""))]
+    for raw in [*_URL.findall(text or ""), *bare, *(hrefs or [])]:
         url = raw.rstrip(".,;:!?…*_~")
         if url.lower().startswith(("http://", "https://")) and url not in found:
             found.append(url)
@@ -127,6 +131,25 @@ def ml_product_url(url: str) -> str | None:
         for value in query.get(name, []):
             if m := _ITEM.search(value):
                 return f"https://produto.mercadolivre.com.br/MLB-{m.group(1)}"
+    return None
+
+
+_META_REFRESH = re.compile(r"""<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*?url=['"]?([^"'>\s]+)""", re.I)
+_JS_LOCATION = re.compile(r"""(?:window\.|document\.|top\.)?location(?:\.href)?\s*(?:=|\.replace\(|\.assign\()\s*["']([^"']+)["']""", re.I)
+_ML_IN_PAGE = re.compile(r"""https?:(?://|\\/\\/)(?:[a-z0-9-]+\.)*(?:meli\.la|mercadolivre\.com(?:\.br)?|mercadolibre\.com)[^"'<>\s]*""", re.I)
+
+
+def page_redirect(html: str) -> str | None:
+    """Destino de uma página de redirecionamento (encurtadores que não usam 301/302): meta refresh,
+    location em JavaScript ou, por último, o primeiro link do Mercado Livre da página."""
+    html = (html or "")[:300_000]
+    for pattern in (_META_REFRESH, _JS_LOCATION):
+        if m := pattern.search(html):
+            target = m.group(1).replace("\\/", "/").replace("&amp;", "&")
+            if target.lower().startswith(("http://", "https://")):
+                return target
+    if m := _ML_IN_PAGE.search(html):
+        return m.group(0).replace("\\/", "/").replace("&amp;", "&")
     return None
 
 

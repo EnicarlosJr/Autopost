@@ -18,7 +18,7 @@ from app.models.telegram import TelegramAccount, TelegramItem, TelegramSource
 from app.products.urls import normalize_product_url
 from app.publications.service import approval_required, as_utc, conflict_reason, initial_status, offer_text, price_check_minutes
 from app.telegram import client as tg
-from app.telegram.parsing import (MAX_LINKS_PER_MESSAGE, Message, blocked_word, channel_username, featured_product, is_ml,
+from app.telegram.parsing import (MAX_LINKS_PER_MESSAGE, Message, blocked_word, channel_username, featured_product, is_ml, page_redirect,
                                   is_other_store, is_short_ml, is_social, links_in, ml_product_url, parse_public_page)
 
 log = logging.getLogger(__name__)
@@ -91,11 +91,48 @@ def follow_redirects(url: str, hops: int = 6) -> list[str]:
         except requests.RequestException:
             break
         location = r.headers.get("location", "")
-        if r.status_code not in (301, 302, 303, 307, 308) or not location:
+        if r.status_code == 200 and not is_ml(current) and "html" in r.headers.get("content-type", "").lower():
+            # Encurtador de fora que redireciona pela página (meta refresh ou JavaScript), não por 301/302.
+            # Páginas do próprio Mercado Livre não entram aqui: têm links de outros produtos.
+            try:
+                r = requests.get(current, headers={"User-Agent": UA}, timeout=8)
+                location = page_redirect(r.text) or ""
+            except requests.RequestException:
+                break
+        elif r.status_code not in (301, 302, 303, 307, 308):
+            break
+        if not location:
             break
         current = requests.compat.urljoin(current, location)
+        if current in seen:
+            break
         seen.append(current)
     return seen
+
+
+READ_LOG_SIZE = 20
+
+
+def log_read(source: TelegramSource, text: str, ok: bool = True, at: datetime | None = None) -> None:
+    """Guarda a leitura no histórico do canal (confirmação de que rodou e do que achou)."""
+    try:
+        log = json.loads(source.read_log or "[]")
+    except ValueError:
+        log = []
+    log.insert(0, {"at": (at or now()).isoformat(), "ok": ok, "text": text[:500]})
+    source.read_log = json.dumps(log[:READ_LOG_SIZE], ensure_ascii=False)
+    if ok:
+        source.last_error = ""
+        source.last_result = text
+    else:
+        source.last_error = text
+
+
+def read_history(source: TelegramSource) -> list[dict]:
+    try:
+        return json.loads(source.read_log or "[]")
+    except ValueError:
+        return []
 
 
 def fetch_social(url: str) -> str | None:
@@ -178,17 +215,18 @@ def poll_source(db: Session, source: TelegramSource, *, follow=follow_redirects,
     try:
         messages, title = reader(db, source, source.last_message_id)
     except tg.TelegramError as exc:
-        source.last_error = str(exc)
+        log_read(source, str(exc), ok=False)
         return 0
     source.last_error = ""
     if title:
         source.title = title[:200]
     if not messages:
+        log_read(source, "Nenhuma mensagem no canal")
         return 0
     newest = max(m.id for m in messages)
     if not source.last_message_id:
         source.last_message_id = newest
-        source.last_result = "Primeira leitura: as mensagens antigas ficam de fora; as próximas serão copiadas"
+        log_read(source, "Primeira leitura: as mensagens antigas ficam de fora; as próximas serão copiadas")
         return 0
     fresh = [m for m in messages if m.id > source.last_message_id]
     with_links = sum(1 for m in fresh if m.links)
@@ -199,7 +237,7 @@ def poll_source(db: Session, source: TelegramSource, *, follow=follow_redirects,
             if item.status == "waiting":
                 created += 1
                 _queue_if_ready(db, item)
-    source.last_result = f"{len(fresh)} mensagem(ns) nova(s), {with_links} com link, {created} oferta(s) do Mercado Livre"
+    log_read(source, f"{len(fresh)} mensagem(ns) nova(s), {with_links} com link, {created} oferta(s) do Mercado Livre")
     return created
 
 
@@ -222,13 +260,18 @@ def poll_due(db: Session, **kw) -> int:
 WHATSAPP_READ_MINUTES = 5     # cada grupo de origem é aberto no máximo a cada 5 min
 
 
-def whatsapp_due(db: Session, owner_id: int) -> TelegramSource | None:
-    """Próximo grupo do WhatsApp para a extensão ler. Marca a leitura na hora (vale como reserva)."""
+def whatsapp_due(db: Session, owner_id: int, source_id: int | None = None) -> TelegramSource | None:
+    """Próximo grupo do WhatsApp para a extensão ler (o que está há mais tempo sem leitura primeiro).
+    Marca a leitura na hora (vale como reserva). Com `source_id` ("Ler agora"), lê esse grupo já."""
     limit = now() - timedelta(minutes=WHATSAPP_READ_MINUTES)
-    for source in db.scalars(select(TelegramSource).where(TelegramSource.owner_id == owner_id, TelegramSource.kind == "whatsapp",
-                                                          TelegramSource.active.is_(True)).order_by(TelegramSource.id)):
+    stmt = select(TelegramSource).where(TelegramSource.owner_id == owner_id, TelegramSource.kind == "whatsapp",
+                                        TelegramSource.active.is_(True))
+    if source_id is not None:
+        stmt = stmt.where(TelegramSource.id == source_id)
+    rows = sorted(db.scalars(stmt), key=lambda s: (as_utc(s.last_checked_at) or datetime.min.replace(tzinfo=timezone.utc), s.id))
+    for source in rows:
         checked = as_utc(source.last_checked_at)
-        if checked is None or checked <= limit:
+        if source_id is not None or checked is None or checked <= limit:
             source.last_checked_at = now()
             return source
     return None
@@ -240,8 +283,22 @@ def message_key(raw_id: str) -> int:
     return int(hashlib.sha1(raw_id.encode()).hexdigest()[:15], 16)
 
 
-def whatsapp_time(stamp: str) -> datetime | None:
-    """"14:32, 02/12/2026" (como o WhatsApp Web em português mostra) no horário de Brasília."""
+def whatsapp_time(stamp: str, at: datetime | None = None) -> datetime | None:
+    """"14:32, 02/12/2026" (como o WhatsApp Web em português mostra) no horário de Brasília.
+
+    Fotos e vídeos com legenda não trazem a data, só a hora do balão ("14:32"): vale hoje, ou ontem
+    se a hora ainda não chegou."""
+    if m := re.fullmatch(r"\s*(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s*m\.?)?\s*", stamp or "", re.I):
+        hour, minute, ampm = int(m.group(1)), int(m.group(2)), m.group(3)
+        if ampm:
+            hour = hour % 12 + (12 if ampm.lower() == "p" else 0)
+        if hour > 23 or minute > 59:
+            return None
+        local = (at or now()).astimezone(TZ)
+        posted = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if posted > local + timedelta(minutes=5):
+            posted -= timedelta(days=1)
+        return posted.astimezone(timezone.utc)
     m = re.search(r"(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s*m\.?)?,\s*(\d{1,2})/(\d{1,2})/(\d{2,4})", stamp or "", re.I)
     if not m:
         return None
@@ -284,9 +341,8 @@ def ingest_whatsapp(db: Session, source: TelegramSource, messages: list[dict], *
             if item.status == "waiting":
                 total += 1
                 _queue_if_ready(db, item)
-    source.last_error = ""
-    source.last_result = (f"{len(messages)} mensagem(ns) lida(s), {new} nova(s), {links} com link, {total} oferta(s) do Mercado Livre"
-                          + (f". {no_time} sem horário reconhecido" if no_time else ""))
+    log_read(source, f"{len(messages)} mensagem(ns) lida(s), {new} nova(s), {links} com link, {total} oferta(s) do Mercado Livre"
+             + (f". {no_time} sem horário reconhecido" if no_time else ""))
     source.last_message_id = int(now().timestamp())
     return total
 
@@ -415,7 +471,7 @@ def _queue_if_ready(db: Session, item: TelegramItem) -> bool:
 DISPATCH_AHEAD_MINUTES = 10   # a publicação é criada até 10 min antes do horário (dá tempo de gerar o meli.la)
 
 
-def _day_start(at: datetime) -> datetime:
+def day_start(at: datetime) -> datetime:
     return at.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
@@ -449,7 +505,7 @@ def dispatch_daily(db: Session, at: datetime | None = None) -> int:
     Uma por grupo por rodada; o beat roda a cada minuto."""
     from app.searches.service import next_slots
     at = at or now()
-    day_start = _day_start(at)
+    today_start = day_start(at)
     ready = list(db.scalars(select(TelegramItem).where(TelegramItem.status == "ready")
                             .order_by(TelegramItem.created_at, TelegramItem.id)))
     if not ready:
@@ -466,7 +522,7 @@ def dispatch_daily(db: Session, at: datetime | None = None) -> int:
                 queue_item(db, item, product)
             else:
                 item.status, item.detail = "waiting", ""
-        elif as_utc(item.created_at) < day_start:
+        elif as_utc(item.created_at) < today_start:
             _close_daily(db, item, "O dia acabou antes de sobrar horário nos grupos")
         elif source.active:
             live.append(item)
@@ -552,23 +608,34 @@ def _refresh_daily(db: Session, item: TelegramItem, source: TelegramSource) -> N
 
 
 def daily_overview(db: Session, owner_id: int, at: datetime | None = None) -> list[dict]:
+    """Distribuição de hoje por grupo de destino, de todos os canais (na hora e como campanha):
+    mensagens recebidas, as que entraram na fila do grupo, as que esperam horário e as que ficaram de fora."""
     from app.searches.service import group_schedule, next_slots
     at = at or now()
-    day_start = _day_start(at)
-    sources = list(db.scalars(select(TelegramSource).where(TelegramSource.owner_id == owner_id,
-                                                           TelegramSource.mode == "daily")))
+    today_start = day_start(at)
+    sources = list(db.scalars(select(TelegramSource).where(TelegramSource.owner_id == owner_id).order_by(TelegramSource.id)))
     out: dict[str, dict] = {}
     for source in sources:
         items = list(db.scalars(select(TelegramItem).where(TelegramItem.source_id == source.id,
-                                                           TelegramItem.created_at >= day_start)))
+                                                           TelegramItem.created_at >= today_start)))
         for group in groups_of(source):
-            row = out.setdefault(group, {"group": group, "ready": 0, "queued_today": 0, "sources": []})
-            row["sources"].append(source.title or source.channel)
+            row = out.setdefault(group, {"group": group, "received": 0, "ready": 0, "queued_today": 0, "reading": 0,
+                                         "skipped": 0, "failed": 0, "sources": [], "daily": False})
+            row["sources"].append({"id": source.id, "title": source.title or source.channel, "kind": source.kind,
+                                   "mode": source.mode or "instant", "active": source.active})
+            row["daily"] = row["daily"] or (source.mode == "daily" and source.active)
             for item in items:
+                row["received"] += 1
                 if group in _item_groups(db, item):
                     row["queued_today"] += 1
                 elif item.status == "ready":
                     row["ready"] += 1
+                elif item.status in ("waiting", "capturing"):
+                    row["reading"] += 1
+                elif item.status == "failed":
+                    row["failed"] += 1
+                else:
+                    row["skipped"] += 1
     for group, row in out.items():
         schedule = group_schedule(db, group)
         slots = next_slots(db, group, 1, start=at)

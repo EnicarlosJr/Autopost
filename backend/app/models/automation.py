@@ -28,6 +28,8 @@ class AutomationRule(Base):
     mp_help_message: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Listas escolares: horários (de Brasília) em que começa a rodada de conferência de preços. Vazio = a cada N horas da lista.
     school_refresh_times: Mapped[str] = mapped_column(String(60), default="6,11,16", server_default="6,11,16")
+    # Listas escolares no automático: uma busca por dia de cada item diferente escolhe as opções de menor custo.
+    school_autopilot: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 class AutomationLog(Base):

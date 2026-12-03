@@ -1,0 +1,93 @@
+"""Listas escolares no automático: uma busca por pedido diferente escolhe as 3 opções de menor custo,
+atualiza o preço pelo resultado da busca, respeita as fixadas e o "Não usar este"."""
+from datetime import timedelta
+from app.school_lists import matching, service
+from tests.test_publication_flow import env  # noqa: F401  (fixture)
+
+
+def test_auto_choice_keeps_current_unless_clearly_cheaper():
+    current = [{"url": "a", "catalog_id": "", "cost": 10.0, "slot": 0}]
+    fresh = [{"url": "b", "cost": 9.8, "score": 50}, {"url": "c", "cost": 12.0, "score": 50},
+             {"url": "d", "cost": 9.0, "score": 50, "catalog_product_id": "MLB9"},
+             {"url": "e", "cost": 8.0, "score": 50, "catalog_product_id": "MLB9"}]      # mesmo produto de catálogo
+    chosen = matching.auto_choice(fresh, current, 3)
+    assert [c["url"] for c in chosen] == ["e", "a", "b"]          # "a" fica: "b" é só 2% mais barato
+    assert chosen[1]["current"] and matching.auto_choice(fresh, current, 0) == []
+
+
+def _item(i, title, price, **extra):
+    return {"external_id": f"MLB{1000000 + i}", "url": f"https://produto.mercadolivre.com.br/MLB-{1000000 + i}", "title": title,
+            "price": price, "rating": 4.7, "sold": 500, **extra}
+
+
+def _run_search(client, items):
+    due = client.get("/api/school-searches/due").json()
+    assert due, "nenhuma busca na fila"
+    r = client.post(f"/api/school-searches/{due['id']}/results", json={"items": items})
+    assert r.status_code == 200, r.text
+    return due
+
+
+def test_autopilot_fills_twins_by_cost_updates_prices_and_respects_pins(env, monkeypatch):
+    client, Session = env
+    monkeypatch.setattr(service, "AUTO_GAP", timedelta(0))
+    l1 = client.post("/api/school-lists", json={"school": "A", "grade": "1º ano"}).json()["id"]
+    l2 = client.post("/api/school-lists", json={"school": "A", "grade": "2º ano"}).json()["id"]
+    i1 = client.post(f"/api/school-lists/{l1}/items", json={"name": "Cola branca 90 g", "requested": "1"}).json()["items"][0]["id"]
+    i2 = client.post(f"/api/school-lists/{l2}/items", json={"name": "Cola branca 90 g", "requested": "2"}).json()["items"][0]["id"]
+    # Uma opção escolhida por você (fixada) na 1ª série.
+    pinned = client.put(f"/api/school-lists/items/{i1}/options/2",
+                        json={"url": "https://produto.mercadolivre.com.br/MLB-1000007"}).json()["product_id"]
+    client.post(f"/api/products/{pinned}/browser-data", json={"title": "Cola Branca Tenaz 90g", "price": 9.0})
+    client.post(f"/api/school-searches/{client.get('/api/school-searches/due').json()['id']}/results", json={"items": []})
+
+    run = client.post("/api/school-lists/autopilot/run").json()
+    assert run["queued"] == 1 and run["requests"] == 1                    # os dois itens iguais são um pedido só
+    results = [_item(1, "Cola Branca Pritt 90g", 6.5), _item(2, "Cola Branca Acrilex 90g", 4.2),
+               _item(3, "Cola Branca Tenaz 90g Original", 5.0), _item(4, "Cola Branca 90g Faber", 5.9),
+               _item(5, "Cola Branca 110g", 2.0),                          # outra medida: não cumpre o pedido
+               _item(7, "Cola Branca Tenaz 90g", 7.5)]                     # a fixada, com preço novo
+    _run_search(client, results)
+
+    d1, d2 = client.get(f"/api/school-lists/{l1}").json(), client.get(f"/api/school-lists/{l2}").json()
+    o1 = {o["slot"]: o for o in d1["items"][0]["options"]}
+    assert o1[2]["product_id"] == pinned and not o1[2]["auto"] and o1[2]["price"] == 7.5      # preço veio da busca
+    assert sorted(o["price"] for s, o in o1.items() if s != 2) == [4.2, 5.0] and o1[0]["auto"]
+    o2 = d2["items"][0]["options"]                                           # a fixada vale para a outra série também
+    assert sorted(o["price"] for o in o2) == [4.2, 5.0, 7.5] and all(o["auto"] and o["buy_qty"] == 2 for o in o2 if o["slot"] != 2)
+    page = service.page_data(d2)["items"][0]
+    assert page["options"][page["default"]]["price"] == 4.2                  # a página já vem na mais barata
+    assert page["options"][0]["key"].startswith("MLB")
+
+    # Dia seguinte: 1% mais barato não troca nada; 20% mais barato entra no lugar da mais cara.
+    client.post("/api/school-lists/autopilot/run")
+    _run_search(client, results + [_item(8, "Cola Branca Leo 90g", 4.95)])
+    assert sorted(o["price"] for o in client.get(f"/api/school-lists/{l2}").json()["items"][0]["options"]) == [4.2, 5.0, 7.5]
+    client.post("/api/school-lists/autopilot/run")
+    _run_search(client, results + [_item(9, "Cola Branca Leo 90g", 4.0)])
+    assert sorted(o["price"] for o in client.get(f"/api/school-lists/{l2}").json()["items"][0]["options"]) == [4.0, 4.2, 7.5]
+
+    # "Não usar este": sai das duas listas e não volta; a busca nova preenche a vaga.
+    slot = next(o["slot"] for o in client.get(f"/api/school-lists/{l2}").json()["items"][0]["options"] if o["price"] == 4.0)
+    r = client.post(f"/api/school-lists/items/{i2}/options/{slot}/veto")
+    assert r.status_code == 200 and r.json()["removed"] == 2
+    _run_search(client, results + [_item(9, "Cola Branca Leo 90g", 4.0)])
+    prices = sorted(o["price"] for o in client.get(f"/api/school-lists/{l2}").json()["items"][0]["options"])
+    assert prices == [4.2, 5.0, 7.5]
+
+    # Fixar e liberar.
+    assert not client.patch(f"/api/school-lists/items/{i2}/options/0", json={"auto": False}).json()["items"][0]["options"][0]["auto"]
+    assert client.post("/api/school-lists/autopilot/release", json={}).json()["released"] >= 2
+
+    overview = client.get("/api/school-lists/autopilot").json()
+    assert overview["enabled"] and overview["empty"] == [] and overview["missing_links"]
+    assert client.put("/api/school-lists/autopilot", json={"enabled": False}).json()["enabled"] is False
+    assert client.post("/api/school-lists/autopilot/run").status_code == 409
+
+
+def test_overview_lists_items_without_options(env):
+    client, _ = env
+    lid = client.post("/api/school-lists", json={"school": "A", "grade": "1º ano"}).json()["id"]
+    client.post(f"/api/school-lists/{lid}/items", json={"name": "Régua 30 cm"})
+    overview = client.get("/api/school-lists/autopilot").json()
+    assert [e["name"] for e in overview["empty"]] == ["Régua 30 cm"] and overview["empty"][0]["where"][0]["grade"] == "1º ano"

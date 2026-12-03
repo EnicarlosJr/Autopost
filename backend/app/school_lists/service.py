@@ -9,7 +9,7 @@ import os
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 from app.models.product import Product
 from app.models.school import SchoolItemSearch, SchoolList, SchoolListItem, SchoolListOption, SchoolVisitor
@@ -36,6 +36,8 @@ def slot_label(section: str, slot: int, label: str = "") -> str:
     return label if label and label not in DEFAULT_LABELS else f"Opção {slot + 1}"
 CLAIM_MINUTES = 10
 SEARCH_LEASE_MINUTES = 10
+AUTO_SLOTS = 3                              # o piloto automático cuida das opções 1 a 3 de cada item
+AUTO_GAP = timedelta(seconds=90)            # intervalo entre as buscas do piloto automático
 ERROR_BACKOFF = timedelta(hours=2)          # conferência que falhou só volta depois de 2 h
 UNAVAILABLE = "indisponível"
 _CATALOG = re.compile(r"/p/(MLB\d+)", re.I)
@@ -102,6 +104,15 @@ def catalog_id(url: str) -> str:
     """Código do produto de catálogo do Mercado Livre (/p/MLB…): é o mesmo para todos os vendedores."""
     match = _CATALOG.search(url or "")
     return match.group(1).upper() if match else ""
+
+
+def ml_id(url: str) -> str:
+    """Código público do produto no Mercado Livre (catálogo /p/MLB… ou anúncio MLB-…)."""
+    found = catalog_id(url)
+    if found:
+        return found
+    match = _LISTING.search(url or "")
+    return f"MLB{match.group(1)}" if match else (url or "")[:200]
 
 
 def is_affiliate_link(url: str) -> bool:
@@ -201,7 +212,7 @@ def option_read(option: SchoolListOption, product: Product, item: SchoolListItem
     return {
         "slot": option.slot, "label": slot_label(item.section if item is not None else "coletivo", option.slot, option.label), "buy_qty": qty,
         "qty_auto": option.qty_auto is not False, "auto_qty": plan.qty if plan else None, "qty_note": plan.note if plan else "",
-        "watch": option.watch, "last_error": option.last_error or "",
+        "watch": option.watch, "last_error": option.last_error or "", "auto": bool(option.auto),
         "product_id": product.id, "title": product.title, "status": product.status,
         "price": product.price, "original_price": product.original_price, "price_note": product.price_note or "",
         "regular_price": product.regular_price, "price_conditions": product.price_conditions or "",
@@ -422,7 +433,7 @@ def spread_option(db: Session, item: SchoolListItem, slot: int) -> int:
         current = _option_at(db, twin.id, slot)
         manual = current.buy_qty if current is not None and current.qty_auto is False else None
         label = source.label if source.label not in DEFAULT_LABELS and not source.label.startswith("Opção ") else ""
-        set_option(db, twin, slot, product, label, manual, source.watch)
+        set_option(db, twin, slot, product, label, manual, source.watch, bool(source.auto))
         done += 1
     return done
 
@@ -449,7 +460,7 @@ def copy_from_twin(db: Session, item: SchoolListItem) -> int:
     for row in best_rows:
         if row.slot < max_slots(item.section):
             label = row.label if row.label not in DEFAULT_LABELS and not row.label.startswith("Opção ") else ""
-            set_option(db, item, row.slot, db.get(Product, row.product_id), label, None, row.watch)
+            set_option(db, item, row.slot, db.get(Product, row.product_id), label, None, row.watch, bool(row.auto))
             done += 1
     return done
 
@@ -457,7 +468,8 @@ def copy_from_twin(db: Session, item: SchoolListItem) -> int:
 # ---------------------------------------------------------------- busca de equivalentes
 
 def set_option(db: Session, item: SchoolListItem, slot: int, product: Product, label: str = "",
-               buy_qty: int | None = None, watch: bool = True) -> SchoolListOption:
+               buy_qty: int | None = None, watch: bool = True, auto: bool = False) -> SchoolListOption:
+    """auto=False: escolhida por você (fixada; o piloto automático não troca)."""
     option = db.scalar(select(SchoolListOption).where(SchoolListOption.item_id == item.id, SchoolListOption.slot == slot))
     if option is None:
         option = SchoolListOption(item_id=item.id, slot=slot, product_id=product.id)
@@ -470,6 +482,7 @@ def set_option(db: Session, item: SchoolListItem, slot: int, product: Product, l
                                                                    SchoolListOption.slot != slot).limit(1)) or 1
     option.product_id, option.label = product.id, slot_label(item.section, slot, label)
     option.buy_qty, option.watch, option.last_error, option.refresh_claimed_at = buy_qty, watch, "", None
+    option.auto = auto
     db.flush()
     return option
 
@@ -516,8 +529,14 @@ def next_search(db: Session, owner_id: int) -> tuple[SchoolItemSearch, list[dict
     rows = db.scalars(select(SchoolItemSearch).where(
         SchoolItemSearch.owner_id == owner_id,
         (SchoolItemSearch.status == "queued") | ((SchoolItemSearch.status == "running") & (SchoolItemSearch.started_at < stale)))
-        .order_by(SchoolItemSearch.created_at, SchoolItemSearch.id))
+        .order_by(case((SchoolItemSearch.reason == "auto", 1), else_=0), SchoolItemSearch.created_at, SchoolItemSearch.id))
+    # As buscas do piloto automático esperam AUTO_GAP entre elas: as outras buscas do Autopost também rodam.
+    last_auto = aware(db.scalar(select(func.max(SchoolItemSearch.finished_at)).where(
+        SchoolItemSearch.owner_id == owner_id, SchoolItemSearch.reason == "auto")))
+    auto_waits = last_auto is not None and last_auto > moment - AUTO_GAP
     for search in rows:
+        if search.reason == "auto" and auto_waits:
+            break
         item = db.get(SchoolListItem, search.item_id)
         if item is None:
             search.status, search.error = "failed", "Item excluído."
@@ -565,15 +584,24 @@ def receive_search(db: Session, search: SchoolItemSearch, items: list[dict], err
         search.status, search.error, search.finished_at = "failed", "Item excluído.", moment
         db.commit()
         return search
-    seen, candidates = set(), []
+    seen, candidates, listings = set(), [], []
     dismissed = _dismissed(item)
     for raw in items:
         saved = upsert_listing(db, raw, status="campaign")       # fora da tela Achados
         if saved is None or saved[0].id in seen:
             continue
         seen.add(saved[0].id)
-        if saved[0].external_id not in dismissed:
+        listings.append(saved[0])
+        if saved[0].external_id not in dismissed and (saved[0].catalog_product_id or "-") not in dismissed:
             candidates.append(_snapshot(saved[0]))
+    owner_id = db.scalar(select(SchoolList.owner_id).where(SchoolList.id == item.list_id))
+    refresh_from_listings(db, owner_id, listings)
+    reference = _reference(db, search, item)
+    ref_title = reference.title if reference else ""
+    ref_catalog = catalog_id(reference.original_url) if reference else ""
+    auto_changes = 0
+    if candidates and autopilot_on(db):
+        auto_changes = apply_autopilot(db, item, candidates, ref_title, ref_catalog, suspicious_term)
     rows = db.execute(select(SchoolListOption, Product).join(Product, Product.id == SchoolListOption.product_id)
                       .where(SchoolListOption.item_id == item.id)).all()
     existing = []
@@ -585,11 +613,9 @@ def receive_search(db: Session, search: SchoolItemSearch, items: list[dict], err
         existing.append({"slot": o.slot, "price": price, "cost": round(price * qty, 2) if price is not None else None,
                          "url": p.original_url, "catalog_id": catalog_id(p.original_url)})
     empty = [slot for slot in (0, 1, 2) if slot not in {e["slot"] for e in existing}]
-    reference = _reference(db, search, item)
-    ref_title = reference.title if reference else ""
     result = matching.pick(matching.make_reference(item.name, item.color, ref_title, item.requested), candidates, existing, empty,
-                           reference_catalog=catalog_id(reference.original_url) if reference else "",
-                           suspicious=suspicious_term)
+                           reference_catalog=ref_catalog, suspicious=suspicious_term)
+    result["auto_changes"] = auto_changes
     search.suggestions = json.dumps(result, ensure_ascii=False, default=str)
     search.result_count, search.error, search.finished_at = len(seen), error[:500], moment
     found = any(result["slots"].values()) or result["cheaper"]
@@ -624,7 +650,8 @@ def search_view(search: SchoolItemSearch | None, item: SchoolListItem, options: 
             "created_at": aware(search.created_at).isoformat() if search.created_at else None,
             "finished_at": aware(search.finished_at).isoformat() if search.finished_at else None,
             "result_count": search.result_count, "accepted": data.get("accepted", 0), "rejected": data.get("rejected", 0),
-            "reasons": data.get("reasons", {}), "slots": slots, "cheaper": keep(data.get("cheaper"))}
+            "reasons": data.get("reasons", {}), "slots": slots, "cheaper": keep(data.get("cheaper")),
+            "auto_changes": data.get("auto_changes", 0)}
 
 
 def use_suggestion(db: Session, item: SchoolListItem, listing_id: int, slot: int) -> Product:
@@ -648,6 +675,247 @@ def dismiss_suggestion(db: Session, item: SchoolListItem, external_id: str) -> N
     db.commit()
 
 
+# ---------------------------------------------------------------- piloto automático
+
+def autopilot_on(db: Session) -> bool:
+    from app.models.automation import AutomationRule
+    value = db.scalar(select(AutomationRule.school_autopilot).order_by(AutomationRule.id).limit(1))
+    return value is not False
+
+
+def _option_cost(option: SchoolListOption, product: Product, item: SchoolListItem) -> float | None:
+    price = effective_price({"price": product.price, "regular_price": product.regular_price})
+    if price is None or is_unavailable(product):
+        return None
+    qty, _ = buy_plan(option, product, item)
+    return round(price * qty, 2)
+
+
+def apply_autopilot(db: Session, item: SchoolListItem, candidates: list[dict], ref_title: str = "", ref_catalog: str = "",
+                    suspicious=None) -> int:
+    """Resultados de uma busca viram as opções automáticas do item e dos iguais (cada um pelo seu pedido).
+
+    Opções fixadas (escolhidas por você) nunca mudam e não se repetem. As vagas livres das opções 1 a 3
+    recebem os anúncios de menor custo para cumprir o pedido; uma automática só é trocada por outra ao menos
+    3% mais barata. Devolve quantas opções mudaram."""
+    from app.searches.service import product_for
+    changed = 0
+    for target in [item, *linked_twins(db, item)]:
+        dismissed = _dismissed(target)
+        pool = [c for c in candidates if c.get("external_id") not in dismissed
+                and (c.get("catalog_product_id") or "-") not in dismissed]
+        rows = db.execute(select(SchoolListOption, Product).join(Product, Product.id == SchoolListOption.product_id)
+                          .where(SchoolListOption.item_id == target.id)).all()
+        pinned = [(o, p) for o, p in rows if not o.auto]
+        autos = [(o, p) for o, p in rows if o.auto]
+        free = [slot for slot in range(min(AUTO_SLOTS, max_slots(target.section)))
+                if slot not in {o.slot for o, _ in pinned}]
+        reference = matching.make_reference(target.name, target.color, ref_title, target.requested)
+        accepted, _ = matching.accept(reference, pool, {p.original_url for _, p in pinned},
+                                      {catalog_id(p.original_url) for _, p in pinned} - {""}, ref_catalog, suspicious)
+        current = []
+        for o, p in autos:
+            cost = _option_cost(o, p, target)
+            if cost is not None and o.slot in free:
+                current.append({"url": p.original_url, "catalog_id": catalog_id(p.original_url), "cost": cost, "slot": o.slot})
+        chosen = matching.auto_choice(accepted, current, len(free))
+        keep = {c["slot"] for c in chosen if c.get("current")}
+        for o, _ in autos:
+            if o.slot not in keep:
+                db.delete(o); changed += 1
+        db.flush()
+        open_slots = [slot for slot in free if slot not in keep]
+        for row in [c for c in chosen if not c.get("current")]:
+            listing = db.get(Listing, row.get("listing_id")) if row.get("listing_id") else None
+            if listing is None or not open_slots:
+                continue
+            product = product_for(db, listing)
+            product.availability = ""
+            set_option(db, target, open_slots.pop(0), product, auto=True)
+            changed += 1
+    db.flush()
+    return changed
+
+
+def refresh_from_listings(db: Session, owner_id: int | None, listings: list[Listing]) -> int:
+    """O preço vem da página de busca: produto das listas que apareceu na busca fica conferido agora
+    (sem abrir a página do produto)."""
+    from app.searches.service import product_for
+    by_url = {normalize_product_url(l.url): l for l in listings if l.url and l.price}
+    if not by_url or owner_id is None:
+        return 0
+    rows = db.scalars(select(Product).join(SchoolListOption, SchoolListOption.product_id == Product.id)
+                      .join(SchoolListItem, SchoolListItem.id == SchoolListOption.item_id)
+                      .join(SchoolList, SchoolList.id == SchoolListItem.list_id)
+                      .where(SchoolList.owner_id == owner_id, Product.original_url.in_(list(by_url))).distinct())
+    done = 0
+    for product in rows:
+        product_for(db, by_url[product.original_url])
+        product.availability = ""
+        for option in db.scalars(select(SchoolListOption).where(SchoolListOption.product_id == product.id)):
+            option.last_error, option.refresh_claimed_at = "", None
+        done += 1
+    db.flush()
+    return done
+
+
+def unique_requests(db: Session, owner_id: int, year_from: int | None = None) -> dict[str, list[SchoolListItem]]:
+    """Os pedidos diferentes: itens iguais com "Editar junto" são um pedido só (uma busca vale para todos)."""
+    query = select(SchoolListItem).join(SchoolList, SchoolList.id == SchoolListItem.list_id).where(SchoolList.owner_id == owner_id)
+    if year_from is not None:
+        query = query.where(SchoolList.year >= year_from)
+    out: dict[str, list[SchoolListItem]] = {}
+    for item in db.scalars(query.order_by(SchoolListItem.id)):
+        out.setdefault(item_key(item) if item.linked is not False else f"#{item.id}", []).append(item)
+    return out
+
+
+def autopilot_round_start(db: Session, moment: datetime | None = None) -> datetime:
+    """A busca diária começa no primeiro horário de conferência do dia (6h, se não houver horários)."""
+    moment = moment or now()
+    times = school_refresh_times(db) or [(6, 0)]
+    hour, minute = min(times)
+    local = moment.astimezone(BRASILIA)
+    return local.replace(hour=hour, minute=minute, second=0, microsecond=0).astimezone(timezone.utc)
+
+
+def queue_auto_searches(db: Session, owner_id: int, force: bool = False) -> int:
+    """Uma busca por dia de cada pedido diferente (a partir do primeiro horário de conferência).
+    force: busca tudo de novo agora (menos o que já está na fila)."""
+    if not autopilot_on(db):
+        return 0
+    moment = now()
+    start = autopilot_round_start(db, moment)
+    if moment < start and not force:
+        return 0
+    groups = unique_requests(db, owner_id, moment.astimezone(BRASILIA).year)
+    ids = [i.id for items in groups.values() for i in items]
+    if not ids:
+        return 0
+    active = set(db.scalars(select(SchoolItemSearch.item_id).where(
+        SchoolItemSearch.item_id.in_(ids), SchoolItemSearch.status.in_(("queued", "running")))))
+    recent = set() if force else set(db.scalars(select(SchoolItemSearch.item_id).where(
+        SchoolItemSearch.item_id.in_(ids), SchoolItemSearch.created_at >= start)))
+    count = dict(db.execute(select(SchoolListOption.item_id, func.count()).where(SchoolListOption.item_id.in_(ids))
+                            .group_by(SchoolListOption.item_id)).all())
+    queued = 0
+    for items in groups.values():
+        item_ids = {i.id for i in items}
+        if item_ids & active or item_ids & recent:
+            continue
+        # O item com mais opções dá a referência (nome do produto) para a busca.
+        main = max(items, key=lambda i: (count.get(i.id, 0), -i.id))
+        queue_search(db, main, owner_id, reason="auto")
+        queued += 1
+    if queued:
+        db.commit()
+    return queued
+
+
+def veto_option(db: Session, item: SchoolListItem, slot: int, owner_id: int) -> int:
+    """"Não usar este": o anúncio (e o mesmo produto de catálogo) sai do item e dos iguais e não volta
+    pelo automático. Uma busca nova preenche a vaga."""
+    option = _option_at(db, item.id, slot)
+    if option is None:
+        raise LookupError("Opção não encontrada")
+    product = db.get(Product, option.product_id)
+    keys = {catalog_id(product.original_url)}
+    match = _LISTING.search(product.original_url or "")
+    if match and not keys - {""}:
+        keys.add(f"MLB{match.group(1)}")
+    keys |= set(db.scalars(select(Listing.external_id).where(Listing.url.like(f"{product.original_url}%"))))
+    keys = {k.upper()[:40] for k in keys if k}
+    removed = 0
+    for target in [item, *linked_twins(db, item)]:
+        target.dismissed = json.dumps(sorted(_dismissed(target) | keys)[-500:])
+        for other in db.scalars(select(SchoolListOption).where(SchoolListOption.item_id == target.id,
+                                                               SchoolListOption.product_id == product.id)):
+            db.delete(other); removed += 1
+    db.flush()
+    queue_search(db, item, owner_id, reason="auto")
+    db.commit()
+    return removed
+
+
+def main_option(options: list[dict]) -> dict | None:
+    """A opção que a página dos pais já traz escolhida: a de menor custo para cumprir o pedido."""
+    priced = [o for o in options if option_price(o) is not None]
+    return min(priced, key=lambda o: (option_price(o), o["slot"])) if priced else None
+
+
+def autopilot_overview(db: Session, owner_id: int) -> dict:
+    """Painel do piloto automático: o andamento da busca do dia e só o que precisa de você."""
+    moment = now()
+    start = autopilot_round_start(db, moment)
+    if moment < start:
+        start -= timedelta(days=1)
+    groups = unique_requests(db, owner_id, moment.astimezone(BRASILIA).year)
+    ids = [i.id for items in groups.values() for i in items]
+    latest = latest_searches(db, ids)
+    lists = {l.id: l for l in db.scalars(select(SchoolList).where(SchoolList.owner_id == owner_id))}
+    rows = db.execute(select(SchoolListOption, Product).join(Product, Product.id == SchoolListOption.product_id)
+                      .where(SchoolListOption.item_id.in_(ids))).all() if ids else []
+    options: dict[int, list[tuple]] = {}
+    for o, p in rows:
+        options.setdefault(o.item_id, []).append((o, p))
+    searched = queued = failed = 0
+    empty, pinned_out, links = [], [], {}
+    for items in groups.values():
+        last = max((latest[i.id] for i in items if i.id in latest), key=lambda s: s.id, default=None)
+        if last is not None and last.status in ("queued", "running"):
+            queued += 1
+        elif last is not None and aware(last.created_at) >= start:
+            searched += 1
+            failed += last.status == "failed"
+        where = [{"list_id": i.list_id, "item_id": i.id, "school": lists[i.list_id].school, "grade": lists[i.list_id].grade}
+                 for i in items if i.list_id in lists]
+        first = items[0]
+        reads = {i.id: [option_read(o, p, i) for o, p in options.get(i.id, [])] for i in items}
+        if all(main_option(reads[i.id]) is None for i in items):
+            empty.append({"name": first.name, "color": first.color, "requested": first.requested, "where": where,
+                          "search": last.status if last else None, "error": (last.error if last else "") or "",
+                          "rejected": _reasons(last)})
+        for i in items:
+            for o in reads[i.id]:
+                if not o["auto"] and o["unavailable"]:
+                    pinned_out.append({"name": i.name, "item_id": i.id, "list_id": i.list_id, "slot": o["slot"], "title": o["title"],
+                                       "school": lists[i.list_id].school, "grade": lists[i.list_id].grade})
+            main = main_option(reads[i.id])
+            if main is not None and (not main["has_affiliate_link"] or main["affiliate_ok"] is False):
+                entry = links.setdefault(main["product_id"], {"product_id": main["product_id"], "title": main["title"],
+                                                              "original_url": main["original_url"],
+                                                              "affiliate_url": main["affiliate_url"], "items": 0})
+                entry["items"] += 1
+    return {"enabled": autopilot_on(db), "round_start": start.isoformat(), "requests": len(groups),
+            "items": len(ids), "searched_today": searched, "queued": queued, "failed_today": failed,
+            "auto_options": sum(1 for o, _ in rows if o.auto), "pinned_options": sum(1 for o, _ in rows if not o.auto),
+            "empty": empty, "pinned_unavailable": pinned_out,
+            "missing_links": sorted(links.values(), key=lambda e: -e["items"])}
+
+
+def _reasons(search: SchoolItemSearch | None) -> dict:
+    if search is None or not search.suggestions:
+        return {}
+    try:
+        return json.loads(search.suggestions).get("reasons", {})
+    except ValueError:
+        return {}
+
+
+def release_options(db: Session, owner_id: int, list_id: int | None = None) -> int:
+    """Passa as opções fixadas para o automático (a próxima busca pode trocá-las por mais baratas)."""
+    query = (select(SchoolListOption).join(SchoolListItem, SchoolListItem.id == SchoolListOption.item_id)
+             .join(SchoolList, SchoolList.id == SchoolListItem.list_id)
+             .where(SchoolList.owner_id == owner_id, SchoolListOption.auto.is_(False), SchoolListOption.slot < AUTO_SLOTS))
+    if list_id is not None:
+        query = query.where(SchoolList.id == list_id)
+    rows = list(db.scalars(query))
+    for option in rows:
+        option.auto = True
+    db.commit()
+    return len(rows)
+
+
 # ---------------------------------------------------------------- página dos pais
 
 def page_data(detail: dict) -> dict:
@@ -661,13 +929,17 @@ def page_data(detail: dict) -> dict:
                     "pay_kind": payment_kind(condition_label(o)) if condition_label(o) else "",
                     # Cupom do anúncio: aparece na opção, mas não entra no total (cada pessoa precisa ativar no ML).
                     "coupon": o.get("coupon") or "",
-                    "qty": o["buy_qty"], "qty_note": page_qty_note(o), "image": o["image_source_url"], "url": buy_link_from(o)}
+                    "qty": o["buy_qty"], "qty_note": page_qty_note(o), "image": o["image_source_url"], "url": buy_link_from(o),
+                    "key": ml_id(o["original_url"]), "_cost": option_price(o)}
                    for o in item["options"] if effective_price(o) is not None and not o.get("unavailable")]
+        # Já vem escolhida a de menor custo para cumprir o pedido (o total começa completo).
+        cheapest = min(range(len(options)), key=lambda j: options[j]["_cost"]) if options else 0
+        for o in options:
+            o.pop("_cost")
         # Item sem opção com preço também aparece (fora do total), para a lista não ficar incompleta.
         items.append({"section": item["section"], "name": item["name"], "requested": item["requested"],
                       "color": item["color"], "options": options,
-                      # Coletivo abre na Equilibrada; individual, na Opção 1 (os pais passam as outras no carrossel).
-                      "default": 0 if item["section"] == "individual" else max(0, min(1, len(options) - 1))})
+                      "default": cheapest})
     return {"school": detail["school"], "grade": detail["grade"], "year": detail["year"], "items": items}
 
 
@@ -925,7 +1197,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
 <header><div class="wrap top"><span class="school">{{SCHOOL}}</span><span class="publi">{{DISCLOSURE}}</span></div></header>
 <main class="wrap">
 <div class="hero">{{GREETING}}<h1>{{TITLE}}</h1>
-<p class="lead">Escolha uma opção de cada item: o total começa em R$ 0,00 e vai somando o que você escolher. Marque o que já tem em casa e compre no Mercado Livre.</p></div>
+<p class="lead">Cada item já vem com a opção mais barata que atende o pedido da escola, e o total já soma a lista inteira. Troque a opção se preferir, marque o que já tem em casa e compre no Mercado Livre.</p></div>
 <section id="mpGate" aria-live="polite"></section>
 <nav class="tabs" role="tablist" id="tabs"></nav>
 <div class="layout"><section class="list" id="list" aria-live="polite"></section>
@@ -942,8 +1214,8 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset
 <div class="cart"><span id="mbCart"></span><div class="bar"><i id="mbBar"></i></div></div></div></div>
 <script>
 const D = {{DATA}};
-// v2: nada vem escolhido; o total soma só o que a pessoa escolheu.
-const KEY = 'orcamento2:' + D.school + ':' + D.grade + ':' + D.year;
+// v3: cada item já vem com a opção de menor custo; o que a pessoa troca fica salvo (pelo código do produto no ML).
+const KEY = 'orcamento3:' + D.school + ':' + D.grade + ':' + D.year;
 const brl = v => v.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 let S = {};
@@ -1022,8 +1294,19 @@ function mpGate() {
     <p class="note">Você pode trocar a resposta depois. Ela fica salva só neste aparelho. O preço final é sempre o do Mercado Livre na hora da compra.</p></div>`;
 }
 const st = i => {
-  const it = D.items[i], s = S[i] || (S[i] = {inc: true, opt: null, qty: 1, cart: false, open: false});
-  if (s.opt != null && !it.options[s.opt]) { s.opt = null; s.cart = false; }
+  const it = D.items[i], s = S[i] || (S[i] = {inc: true, mine: false, k: null, opt: null, qty: 1, cart: false, open: false});
+  if (!it.options.length) { s.opt = null; return s; }
+  if (s.mine) {
+    // Escolha da pessoa: segue o mesmo produto; se ele saiu da lista, volta para a opção mais barata.
+    const j = s.k == null ? -1 : it.options.findIndex(o => o.key === s.k);
+    if (s.k == null) s.opt = null;
+    else if (j < 0) { s.mine = false; s.cart = false; }
+    else s.opt = j;
+  }
+  if (!s.mine) {
+    const j = Math.min(it.default || 0, it.options.length - 1);
+    if (s.opt !== j) { s.opt = j; s.qty = it.options[j].qty || 1; }
+  }
   return s;
 };
 const sections = [...new Set(D.items.map(i => i.section))];
@@ -1107,7 +1390,7 @@ function render() {
   document.getElementById('sumTitle').textContent = label;
   document.getElementById('total').textContent = brl(t.total);
   const missing = t.priced - t.n - t.have;
-  document.getElementById('count').textContent = t.n ? `${t.n} escolhido(s)${missing > 0 ? ` · faltam ${missing}` : ' · lista completa'}` : 'Escolha as opções para somar o total';
+  document.getElementById('count').textContent = t.n ? `${t.n} ${t.n === 1 ? 'item' : 'itens'} no total${missing > 0 ? ` · faltam ${missing}` : ' · lista completa'}` : 'Escolha as opções para somar o total';
   document.getElementById('cartLabel').textContent = t.c + ' de ' + t.n;
   document.getElementById('cartBar').style.width = width;
   document.getElementById('mbLabel').textContent = label;
@@ -1125,11 +1408,12 @@ document.addEventListener('click', e => {
   if (t.dataset.mp !== undefined) { MP = t.dataset.mp; try { localStorage.setItem('orcamento:mercado-pago', MP); } catch (e) {} render(); window.scrollTo({top: 0}); return; }
   if (t.dataset.tab) { tab = t.dataset.tab; render(); window.scrollTo({top: document.getElementById('tabs').offsetTop - 4}); return; }
   const i = Number(t.dataset.i), s = st(i), act = t.dataset.act;
-  if (t.dataset.opt) { s.opt = Number(t.dataset.opt); s.qty = D.items[i].options[s.opt].qty || 1; s.open = false; }
+  const mine = () => { s.mine = true; s.k = s.opt == null ? null : D.items[i].options[s.opt].key; };
+  if (t.dataset.opt) { s.opt = Number(t.dataset.opt); s.qty = D.items[i].options[s.opt].qty || 1; s.open = false; mine(); }
   if (act === 'open') s.open = !s.open;
-  if (act === 'clear') { s.opt = null; s.cart = false; s.open = false; }
-  if (act === 'minus') s.qty = Math.max(1, s.qty - 1);
-  if (act === 'plus') s.qty = s.qty + 1;
+  if (act === 'clear') { s.opt = null; s.cart = false; s.open = false; mine(); }
+  if (act === 'minus') { s.qty = Math.max(1, s.qty - 1); mine(); }
+  if (act === 'plus') { s.qty = s.qty + 1; mine(); }
   if (act === 'cart') s.cart = !s.cart;
   if (act === 'have') { s.inc = !s.inc; if (!s.inc) s.cart = false; }
   save(); render();

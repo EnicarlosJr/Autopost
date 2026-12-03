@@ -155,7 +155,9 @@ def stale_products(db: Session, group: str | None = None, ahead_minutes: int | N
     stmt = (select(Publication, Product).join(Product, Product.id == Publication.product_id)
             .where(Publication.status.in_(MOVABLE + ("awaiting_approval", "pending")),
                    Product.availability != "indisponível",
-                   (Product.captured_at.is_(None)) | (Product.captured_at < stale_limit))
+                   (Product.captured_at.is_(None)) | (Product.captured_at < stale_limit),
+                   # Shopee: o servidor confere pela API (stores.service.refresh_upcoming), não a extensão.
+                   ~Product.original_url.startswith("https://shopee.com.br/product/"))
             .order_by(func.coalesce(Publication.scheduled_at, Publication.approved_at, Publication.created_at), Publication.id))
     if group:
         stmt = stmt.where(Publication.group_name == group)
@@ -175,6 +177,11 @@ def stale_products(db: Session, group: str | None = None, ahead_minutes: int | N
     return out
 
 
+def _where(product: Product) -> str:
+    store = product.marketplace or "Mercado Livre"
+    return "na Shopee" if store == "Shopee" else ("na Amazon" if store == "Amazon" else f"no {store}")
+
+
 def fail_unavailable(db: Session, product: Product) -> int:
     """Produto esgotado ou pausado na conferência antecipada: o que esperava dele vai para Falhas com o motivo."""
     if product.availability != "indisponível":
@@ -183,5 +190,5 @@ def fail_unavailable(db: Session, product: Product) -> int:
                                                      Publication.status.in_(UNSENT + ("paused",)))))
     for p in rows:
         p.status = "failed"
-        p.last_error = "Produto esgotado ou anúncio pausado no Mercado Livre (conferido antes do envio)."
+        p.last_error = f"Produto esgotado ou anúncio pausado {_where(product)} (conferido antes do envio)."
     return len(rows)

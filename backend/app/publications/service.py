@@ -88,7 +88,7 @@ def price_check_minutes() -> float:
 
 def price_needs_check(product: Product) -> bool:
     """Preço lido pelo navegador há mais tempo que o limite: reler antes de enviar."""
-    if product.data_source != "browser" and not needs_browser(product.original_url):
+    if product.data_source not in ("browser", "shopee_api") and not needs_browser(product.original_url):
         return False
     captured = as_utc(product.captured_at)
     return captured is None or captured < now() - timedelta(minutes=price_check_minutes())

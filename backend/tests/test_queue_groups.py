@@ -33,6 +33,8 @@ def test_daily_mode_fills_group_slots_with_best_offer_first(env):
     at = datetime.now(timezone.utc)
     with Session() as db:
         db.add(GroupSchedule(group_name="Ofertas", start_hour=0, end_hour=24, max_per_day=2, gap_minutes=30))
+        # Janela do dia inteiro também no VIP: o teste não depende da hora em que roda.
+        db.add(GroupSchedule(group_name="VIP", start_hour=0, end_hour=24, max_per_day=10, gap_minutes=40))
         source = _daily_source(db)
         weak, _ = _ready_item(db, source, 1, "Fraca", 90, 100)       # 10%
         best, best_p = _ready_item(db, source, 2, "Melhor", 50, 100)  # 50%
@@ -53,7 +55,7 @@ def test_daily_mode_fills_group_slots_with_best_offer_first(env):
         db.commit()
         nxt = db.query(Publication).filter(Publication.product_id == mid_p.id, Publication.group_name == "Ofertas").one()
         assert nxt.status == "scheduled" and service.as_utc(nxt.scheduled_at) >= at + timedelta(minutes=29)
-        # VIP (sem agenda: 40 min de intervalo) ainda não abriu horário; a média espera lá.
+        # VIP (40 min de intervalo) ainda não abriu horário; a média espera lá.
         assert mid.status == "ready" and "Esperando horário em: VIP" in mid.detail
 
         # Limite do grupo Ofertas (2 por dia) atingido: a fraca só pode ir para o VIP.

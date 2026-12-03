@@ -90,6 +90,8 @@ Edite o `.env.production` (`nano .env.production`): os dois domínios, o e-mail 
 openssl rand -base64 48
 ```
 
+Opcionais: `TELEGRAM_API_ID`/`TELEGRAM_API_HASH` (canais privados do Telegram) e `SHOPEE_APP_ID`/`SHOPEE_APP_SECRET` (ofertas da Shopee com o seu link, pela API oficial de afiliados). Ao preencher ou trocar uma chave depois, rode `sh deploy/deploy.sh` de novo para os containers lerem o arquivo.
+
 ## 3. Subir
 
 **Atalho para a primeira vez:** `sh deploy/primeira-instalacao.sh seudominio.com.br seu-email@exemplo.com` cria o `.env.production` com senhas geradas no próprio servidor, espera o DNS apontar para o servidor, sobe tudo e mostra o login do painel. Nas próximas vezes, use só o `deploy.sh`.

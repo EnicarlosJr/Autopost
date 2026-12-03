@@ -172,22 +172,25 @@ async function sendInWhatsApp(group, message, useOpenChat, dryRun = false, image
     await waitFor(() => document.querySelector('#pane-side') || document.querySelector('#side'), 30000,
       'O WhatsApp Web não está carregado. Abra a aba e leia o QR Code se for preciso.');
 
-    const target = norm(group);
+    // Nome de grupo: além do norm, ignora emojis. O WhatsApp mostra o emoji como texto na lista e como
+    // imagem no topo da conversa, então "Grupo 📚" e "Grupo" precisam ser o mesmo nome.
+    const groupNorm = s => norm(norm(s).replace(/[\p{Extended_Pictographic}\u20E3]/gu, ' '));
+    const target = groupNorm(group);
     const nameOf = el => el.getAttribute('title') || el.textContent || '';
     // Nomes de conversas visíveis fora da conversa aberta (lista lateral e resultados de busca).
     const chatNames = () => [...document.querySelectorAll('span[title], span[dir="auto"], div[title]')]
       .filter(e => visible(e) && !e.closest('#main') && !e.closest('footer') && nameOf(e).trim().length > 0 && nameOf(e).length < 120);
     const findRow = () => {
-      const match = chatNames().find(e => norm(nameOf(e)) === target);
+      const match = chatNames().find(e => groupNorm(nameOf(e)) === target);
       return match && (match.closest('[role="listitem"], [role="row"], [role="gridcell"], [tabindex]') || match);
     };
     const headerName = () => {
       const header = document.querySelector('#main header');
       if (!header) return '';
       const names = [...header.querySelectorAll('span[title], span[dir="auto"], div[title]')].map(nameOf).filter(t => t.trim());
-      return names.find(t => norm(t) === target) || names[0] || '';
+      return names.find(t => groupNorm(t) === target) || names[0] || '';
     };
-    const isTargetOpen = () => norm(headerName()) === target;
+    const isTargetOpen = () => groupNorm(headerName()) === target;
 
     if (useOpenChat) {
       // 1. Modo "conversa aberta": não busca nada, só confere o nome no topo da conversa.

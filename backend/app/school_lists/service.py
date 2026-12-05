@@ -692,6 +692,11 @@ def _option_cost(option: SchoolListOption, product: Product, item: SchoolListIte
     return round(price * qty, 2)
 
 
+def exact_only(item: SchoolListItem) -> bool:
+    """Itens do coletivo recebem só opções que são exatamente o pedido."""
+    return (item.section or "coletivo") == "coletivo"
+
+
 def apply_autopilot(db: Session, item: SchoolListItem, candidates: list[dict], ref_title: str = "", ref_catalog: str = "",
                     suspicious=None) -> int:
     """Resultados de uma busca viram as opções automáticas do item e dos iguais (cada um pelo seu pedido).
@@ -712,11 +717,16 @@ def apply_autopilot(db: Session, item: SchoolListItem, candidates: list[dict], r
         free = [slot for slot in range(min(AUTO_SLOTS, max_slots(target.section)))
                 if slot not in {o.slot for o, _ in pinned}]
         reference = matching.make_reference(target.name, target.color, ref_title, target.requested)
+        # Coletivo: só o que é exatamente o pedido (a escola compara item por item). Individual aceita parecidos.
+        strict = exact_only(target)
         accepted, _ = matching.accept(reference, pool, {p.original_url for _, p in pinned},
-                                      {catalog_id(p.original_url) for _, p in pinned} - {""}, ref_catalog, suspicious)
+                                      {catalog_id(p.original_url) for _, p in pinned} - {""}, ref_catalog, suspicious, strict)
         current = []
         for o, p in autos:
             cost = _option_cost(o, p, target)
+            # Automática que não é exatamente o pedido (de antes da regra) sai e dá lugar a uma exata.
+            if strict and p.title and matching.compare(reference, p.title, True)[0]:
+                continue
             if cost is not None and o.slot in free:
                 current.append({"url": p.original_url, "catalog_id": catalog_id(p.original_url), "cost": cost, "slot": o.slot})
         chosen = matching.auto_choice(accepted, current, len(free))

@@ -177,7 +177,8 @@ function AutopilotCard() {
         <Typography fontWeight={700}>Piloto automático</Typography>
         <Typography fontSize={13.5} color="text.secondary">Uma vez por dia, a partir do primeiro horário de conferência, a extensão busca cada item diferente
           ({data.requests} pedidos para {data.items} itens: itens iguais em várias séries são buscados uma vez). As 3 opções de menor custo para cumprir o
-          pedido entram sozinhas e o preço vem da própria busca. Uma opção só é trocada por outra ao menos 3% mais barata. O que você escolher fica fixado.</Typography>
+          pedido entram sozinhas e o preço vem da própria busca. No coletivo, só entra o que é exatamente o pedido (nome, medida, cor e variação
+          escritos no anúncio). Para não ocupar este computador, deixe "Listas escolares" marcado só no outro, nas Opções da extensão. Uma opção só é trocada por outra ao menos 3% mais barata. O que você escolher fica fixado.</Typography>
       </Box>
       <Stack direction="row" alignItems="center" gap={.5} flexShrink={0}>
         <Switch checked={data.enabled} disabled={Boolean(busy)} inputProps={{'aria-label': 'Piloto automático ligado'}}
@@ -193,7 +194,8 @@ function AutopilotCard() {
       <LinearProgress variant="determinate" value={pct} sx={{mt: .75, height: 6, borderRadius: 3}}/>
       {data.stalled && <Alert severity="warning" sx={{mt: 1.5}}>Há {data.queued} busca(s) na fila, mas a extensão não pega nenhuma
         {data.last_pickup_at ? ` desde ${new Date(data.last_pickup_at).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : ' ainda'}.
-        Confira se o Chrome está aberto com a extensão do Autopost (versão nova), logada neste painel. Depois clique em "Buscar tudo agora".</Alert>}
+        Confira se algum Chrome com a extensão do Autopost (versão nova) está aberto, logado neste painel e com "Listas escolares"
+        marcado nas Opções da extensão. Depois clique em "Buscar tudo agora".</Alert>}
     </Box>}
     <Stack direction="row" gap={1} flexWrap="wrap" mt={1.5}>
       <Button size="small" variant="outlined" disabled={!data.enabled || Boolean(busy)}

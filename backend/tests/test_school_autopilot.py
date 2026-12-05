@@ -111,3 +111,19 @@ def test_daily_searches_queue_without_the_extension_and_warn_when_stalled(env, m
     assert overview["queued"] == 2 and overview["stalled"] and overview["last_pickup_at"] is None
     assert client.get("/api/school-searches/due").json()["item_id"]          # a extensão pegou uma
     assert not client.get("/api/school-lists/autopilot").json()["stalled"]
+
+
+def test_collective_items_only_take_exact_matches():
+    """Coletivo: só o que é exatamente o pedido (todas as palavras, medida, cor e variação ditas no anúncio).
+    Individual continua aceitando parecidos."""
+    ref = matching.make_reference("Caderno espiral 96 folhas azul", "", "")
+    exact = "Caderno Espiral Capa Dura 96 Folhas Azul Tilibra"
+    assert matching.compare(ref, exact, True)[0] == ""
+    assert matching.compare(ref, "Caderno Espiral Azul Tilibra", True)[0] == "não diz 96 folhas"
+    assert matching.compare(ref, "Caderno Espiral 96 Folhas Tilibra", True)[0] == "não diz a cor (azul)"
+    assert matching.compare(ref, "Caderno 96 Folhas Azul", True)[0] == "nome diferente do item"
+    assert matching.compare(ref, "Caderno Espiral 96 Folhas Tilibra")[0] == ""          # individual: passa (com menos pontos)
+    ref = matching.make_reference("Caneta permanente preta", "", "")
+    assert matching.compare(ref, "Caneta Preta Pilot", True)[0].startswith("nome diferente")
+    ref = matching.make_reference("Pincel atômico", "", "")
+    assert matching.compare(ref, "Pincel Atômico Permanente Pilot", True)[0] == ""

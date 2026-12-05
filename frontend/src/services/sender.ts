@@ -5,6 +5,7 @@ export type ExtensionStatus = {
   ready: boolean; version: string; logged_in: boolean; whatsapp_tab: boolean; sending: boolean; searching?: boolean;
   auto_send: boolean; send_interval_seconds: number; min_interval_seconds: number; next_send_in_seconds: number;
   queue_status: {text: string; at: number} | null;
+  tasks?: {send: boolean; copy: boolean; searches: boolean; lists: boolean};
 };
 export type SendResult = {sent: boolean; confirmed?: boolean; group: string; preview?: string};
 export type BrowserCapture = {

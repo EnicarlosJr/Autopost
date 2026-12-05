@@ -52,7 +52,12 @@ export type SchoolVisitor = {
 };
 
 export type AutopilotPlace = {list_id: number; item_id: number; school: string; grade: string};
+export type AutopilotSearch = {
+  id: number; item_id: number; list_id: number; name: string; color: string; status: string; reason: string; finished_at: string;
+  term: string; read: number; accepted: number; changed: number; error: string; rejected: Record<string, number>;
+};
 export type Autopilot = {
+  recent: AutopilotSearch[];
   enabled: boolean; round_start: string; requests: number; items: number; searched_today: number; queued: number; failed_today: number; last_pickup_at: string | null; stalled: boolean;
   auto_options: number; pinned_options: number;
   empty: {name: string; color: string; requested: string; where: AutopilotPlace[]; search: string | null; error: string; rejected: Record<string, number>}[];

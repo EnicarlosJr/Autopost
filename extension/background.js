@@ -10,7 +10,7 @@ import {isSending, nextSendIn, sendToWhatsApp, whatsappTab, __test_sendInWhatsAp
 import {api, apiBase64, refreshTokenIfDue} from './api.js';
 
 // Usado pelos testes de ponta a ponta (tests_e2e) para exercitar o envio numa página simulada.
-globalThis.__autopostTest = {sendInWhatsApp: __test_sendInWhatsApp, generateAffiliateLink: __test_generateAffiliateLink};
+globalThis.__autopostTest = {sendInWhatsApp: __test_sendInWhatsApp, generateAffiliateLink: __test_generateAffiliateLink, runDueSchoolSearch};
 
 const ALARM = 'autopost-queue';
 const SCHOOL_TURN_MS = 2 * 60 * 1000;

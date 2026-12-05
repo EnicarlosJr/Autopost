@@ -209,6 +209,17 @@ function AutopilotCard() {
         {busy === 'links' && progress ? `Gerando ${progress.done + 1} de ${progress.total}…` : `Gerar links que faltam (${data.missing_links.length})`}</Button>}
     </Stack>
     {note && <Typography fontSize={13} color="success.main" mt={1}>{note}</Typography>}
+    {data.recent.length > 0 && <Box mt={1.5}>
+      <Typography fontWeight={700} fontSize={14} mb={.5}>Últimas buscas</Typography>
+      <Stack gap={.25}>{data.recent.map(s => <Typography key={s.id} fontSize={12.5} color="text.secondary">
+        {new Date(s.finished_at).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})} · <b>{s.name}</b>
+        {s.term && ` (buscou "${s.term}")`}: {s.status === 'failed' ? `falhou${s.error ? `: ${s.error}` : ''}`
+          : `${s.read} anúncio(s) lido(s), ${s.accepted} igual(is) ao pedido, ${s.changed} opção(ões) mudada(s)`}
+        {s.status !== 'failed' && !s.accepted && Object.keys(s.rejected).length > 0
+          && ` · recusados: ${Object.entries(s.rejected).map(([k, v]) => `${v} ${k}`).join(', ')}`}
+        {s.status !== 'failed' && s.read === 0 && ' · a página do Mercado Livre veio vazia (confira se o site pede verificação neste Chrome)'}
+      </Typography>)}</Stack>
+    </Box>}
     {data.missing_links.length > 0 && <Typography fontSize={12.5} color="text.secondary" mt={1}>Só a opção que a página dos pais já traz escolhida (a mais barata)
       de cada item precisa do link de afiliado. Sem link, a página usa o link comum do Mercado Livre (sem comissão).</Typography>}
     {(data.empty.length > 0 || data.pinned_unavailable.length > 0) && <Box mt={2}>

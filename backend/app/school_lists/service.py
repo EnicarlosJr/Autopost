@@ -619,7 +619,8 @@ def receive_search(db: Session, search: SchoolItemSearch, items: list[dict], err
     result["auto_changes"] = auto_changes
     search.suggestions = json.dumps(result, ensure_ascii=False, default=str)
     search.result_count, search.error, search.finished_at = len(seen), error[:500], moment
-    found = any(result["slots"].values()) or result["cheaper"]
+    # Achou o que serve se sobrou sugestão ou se o piloto já pôs (ou manteve) uma opção com o anúncio aceito.
+    found = any(result["slots"].values()) or result["cheaper"] or auto_changes or result.get("accepted", 0)
     search.status = "failed" if error and not seen else ("done" if found else "no_results")
     db.commit()
     return search
@@ -907,11 +908,34 @@ def autopilot_overview(db: Session, owner_id: int) -> dict:
     last_pickup = aware(db.scalar(select(func.max(SchoolItemSearch.started_at)).where(SchoolItemSearch.owner_id == owner_id)))
     stalled = queued > 0 and (last_pickup is None or last_pickup < moment - timedelta(minutes=STALL_MINUTES))
     return {"enabled": autopilot_on(db), "round_start": start.isoformat(), "requests": len(groups),
+            "recent": recent_searches(db, owner_id),
             "last_pickup_at": last_pickup.isoformat() if last_pickup else None, "stalled": stalled,
             "items": len(ids), "searched_today": searched, "queued": queued, "failed_today": failed,
             "auto_options": sum(1 for o, _ in rows if o.auto), "pinned_options": sum(1 for o, _ in rows if not o.auto),
             "empty": empty, "pinned_unavailable": pinned_out,
             "missing_links": sorted(links.values(), key=lambda e: -e["items"])}
+
+
+def recent_searches(db: Session, owner_id: int, limit: int = 8) -> list[dict]:
+    """As últimas buscas terminadas: o que a extensão leu, o que passou na conferência e o que mudou na lista."""
+    out = []
+    rows = db.execute(select(SchoolItemSearch, SchoolListItem).join(SchoolListItem, SchoolListItem.id == SchoolItemSearch.item_id)
+                      .where(SchoolItemSearch.owner_id == owner_id, SchoolItemSearch.finished_at.is_not(None))
+                      .order_by(SchoolItemSearch.finished_at.desc(), SchoolItemSearch.id.desc()).limit(limit)).all()
+    for search, item in rows:
+        try:
+            data = json.loads(search.suggestions or "{}")
+        except ValueError:
+            data = {}
+        try:
+            terms = [t.get("term", "") for t in json.loads(search.terms or "[]")]
+        except ValueError:
+            terms = []
+        out.append({"id": search.id, "item_id": item.id, "list_id": item.list_id, "name": item.name, "color": item.color,
+                    "status": search.status, "reason": search.reason, "finished_at": aware(search.finished_at).isoformat(),
+                    "term": terms[0] if terms else "", "read": search.result_count or 0, "accepted": data.get("accepted", 0),
+                    "changed": data.get("auto_changes", 0), "error": search.error or "", "rejected": data.get("reasons", {})})
+    return out
 
 
 def _reasons(search: SchoolItemSearch | None) -> dict:

@@ -449,10 +449,22 @@ def search_url(term: str, cheapest_first: bool = False) -> str:
     return url + "_OrderId_PRICE_ASC_NoIndex_True" if cheapest_first else url
 
 
+def search_text(item_name: str) -> str:
+    """O que digitar na busca do site: o nome sem observações e só a primeira escolha.
+
+    "Tinta guache 250 ml amarelo pêssego, amarelo limão ou amarelo ouro (conforme a turma)" → "Tinta guache 250 ml amarelo pêssego"
+    O Mercado Livre não acha quase nada com o nome inteiro da lista (parênteses, "ou", "conforme a turma")."""
+    text = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", item_name or "")
+    text = re.split(r",|;|\s+ou\s+|\s+/\s+", text, maxsplit=1, flags=re.I)[0]
+    text = re.sub(r"\bn\s*[º°o]\s*(?=\d)", "n ", text, flags=re.I)        # "nº 9" -> "n 9"
+    text = " ".join(text.split())
+    return text or " ".join((item_name or "").split())
+
+
 def build_terms(item_name: str, item_color: str, reference_title: str) -> list[dict]:
     """Até 3 buscas: o item pela relevância, o item do mais barato para o mais caro e o produto de referência."""
-    name = " ".join(item_name.split())
-    color = " ".join(item_color.split())
+    name = search_text(item_name)
+    color = search_text(item_color) if item_color.strip() else ""
     if color and not set(words(color)) & ANY_COLOR and plain(color) not in plain(name):
         name = f"{name} {color}"
     name = re.sub(r"^\d{1,3}\s+", "", name)          # "2 colas" -> "colas"

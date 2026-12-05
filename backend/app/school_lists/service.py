@@ -721,15 +721,21 @@ def apply_autopilot(db: Session, item: SchoolListItem, candidates: list[dict], r
         strict = exact_only(target)
         accepted, _ = matching.accept(reference, pool, {p.original_url for _, p in pinned},
                                       {catalog_id(p.original_url) for _, p in pinned} - {""}, ref_catalog, suspicious, strict)
-        current = []
+        current, inexact = [], []
         for o, p in autos:
             cost = _option_cost(o, p, target)
-            # Automática que não é exatamente o pedido (de antes da regra) sai e dá lugar a uma exata.
-            if strict and p.title and matching.compare(reference, p.title, True)[0]:
+            if cost is None or o.slot not in free:
                 continue
-            if cost is not None and o.slot in free:
-                current.append({"url": p.original_url, "catalog_id": catalog_id(p.original_url), "cost": cost, "slot": o.slot})
+            row = {"url": p.original_url, "catalog_id": catalog_id(p.original_url), "cost": cost, "slot": o.slot}
+            # Automática que não é exatamente o pedido (de antes da regra) dá lugar a uma exata, quando a busca acha.
+            if strict and p.title and matching.compare(reference, p.title, True)[0]:
+                inexact.append(row)
+            else:
+                current.append(row)
         chosen = matching.auto_choice(accepted, current, len(free))
+        # Sem exata suficiente, a antiga fica (o item não fica vazio por causa da regra).
+        spare = len(free) - len(chosen)
+        chosen += [dict(r, current=True) for r in sorted(inexact, key=lambda r: r["cost"])[:max(0, spare)]]
         keep = {c["slot"] for c in chosen if c.get("current")}
         for o, _ in autos:
             if o.slot not in keep:

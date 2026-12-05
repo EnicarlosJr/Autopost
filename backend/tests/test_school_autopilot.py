@@ -127,3 +127,51 @@ def test_collective_items_only_take_exact_matches():
     assert matching.compare(ref, "Caneta Preta Pilot", True)[0].startswith("nome diferente")
     ref = matching.make_reference("Pincel atômico", "", "")
     assert matching.compare(ref, "Pincel Atômico Permanente Pilot", True)[0] == ""
+
+
+def test_real_cpcm_list_end_to_end(env, monkeypatch):
+    """Lista real do CPCM 2027: importa as séries, a extensão pega as buscas do dia uma a uma e devolve anúncios
+    escritos como no Mercado Livre. Itens sem opção ganham opções; as fixadas por você não mudam até
+    "Deixar tudo no automático"."""
+    import json as _json
+    import re
+    from datetime import datetime, timezone
+    from pathlib import Path
+    client, Session = env
+    monkeypatch.setattr(service, "AUTO_GAP", timedelta(0))
+    monkeypatch.setattr(service, "now", lambda: datetime(2026, 12, 5, 15, 0, tzinfo=timezone.utc))
+    data = _json.loads((Path(__file__).parents[2] / "deploy/listas/cpcm-2027.json").read_text(encoding="utf-8"))
+    for grade in data["lists"][:4]:
+        lid = client.post("/api/school-lists", json={"school": data["school"], "grade": grade["grade"], "year": data["year"]}).json()["id"]
+        for it in grade["items"]:
+            client.post(f"/api/school-lists/{lid}/items", json={k: it[k] for k in ("name", "color", "requested", "section")})
+    # Uma opção escolhida por você antes do piloto (fixada) num item do coletivo.
+    lists = client.get("/api/school-lists").json()
+    first = client.get(f"/api/school-lists/{lists[0]['id']}").json()
+    cola = next(i for i in first["items"] if i["name"] == "Cola branca 90 g")
+    pinned = client.put(f"/api/school-lists/items/{cola['id']}/options/0",
+                        json={"url": "https://produto.mercadolivre.com.br/MLB-9000001"}).json()["product_id"]
+    client.post(f"/api/products/{pinned}/browser-data", json={"title": "Cola Branca Escolar 90g Tenaz", "price": 9.9})
+
+    def listings_for(name: str, color: str, n: int) -> list[dict]:
+        base = re.sub(r"\(.*?\)", "", name).split(" ou ")[0]
+        shade = color.split(",")[0].split(" ou ")[0].strip() if color else ""
+        return [_item(n * 10 + k, f"{base} {shade} {brand}".strip(), price) for k, (brand, price) in
+                enumerate([("Acrilex", 4.5), ("Faber-Castell", 6.0), ("Tris", 5.2), ("Leo", 7.1)])]
+
+    done, n = 0, 0
+    while (due := client.get("/api/school-searches/due").json()) and n < 400:
+        n += 1
+        item = next(i for lst in lists for i in client.get(f"/api/school-lists/{lst['id']}").json()["items"] if i["id"] == due["item_id"])
+        r = client.post(f"/api/school-searches/{due['id']}/results", json={"items": listings_for(item["name"], item["color"], n)})
+        assert r.status_code == 200, r.text
+        done += 1
+    overview = client.get("/api/school-lists/autopilot").json()
+    assert done >= overview["requests"] - 1 and overview["queued"] == 0 and not overview["stalled"]
+    filled = [i for lst in lists for i in client.get(f"/api/school-lists/{lst['id']}").json()["items"] if i["options"]]
+    total = sum(len(client.get(f"/api/school-lists/{lst['id']}").json()["items"]) for lst in lists)
+    assert len(filled) >= total * 0.9, (len(filled), total)
+    # A fixada não mudou; as outras vagas da cola receberam as automáticas.
+    cola_now = next(i for i in client.get(f"/api/school-lists/{lists[0]['id']}").json()["items"] if i["id"] == cola["id"])
+    slots = {o["slot"]: o for o in cola_now["options"]}
+    assert slots[0]["product_id"] == pinned and not slots[0]["auto"] and slots[1]["auto"]

@@ -114,13 +114,48 @@ def colors(text: str) -> tuple[set[str], bool]:
     return {_COLOR_OF[w] for w in ws if w in _COLOR_OF}, any(w in MULTI_COLOR for w in ws)
 
 
+NOTE_WORDS = {"ou", "so", "conforme", "turma", "tamanho", "menino", "menina", "opcional", "aproximadamente", "aprox",
+              "recado", "recados", "jogo"}
+
+
+def _main_and_options(name: str) -> tuple[str, list[str]]:
+    """Separa o nome do item do que é só observação ou alternativa.
+
+    "Papel color set estampado (bolinha, listrado ou xadrez)" → ("Papel color set estampado", ["bolinha", "listrado", "xadrez"])
+    "Kit de animais selvagens ou da fazenda" → ("Kit de animais", ["selvagens", "da fazenda"])
+    O que está entre parênteses e as escolhas com "ou" não são exigidos do anúncio."""
+    options: list[str] = []
+    for inside in re.findall(r"\(([^)]*)\)", name or ""):
+        pieces = [p for p in re.split(r",|\bou\b|/", inside) if p.strip()]
+        if len(pieces) > 1:          # "(bolinha, listrado ou xadrez)": escolhas. "(brilho cola)", "(recados)": só observação.
+            options += pieces
+    main = re.sub(r"\([^)]*\)", " ", name or "")
+    parts = re.split(r"\s+ou\s+", main, flags=re.I)
+    if len(parts) > 1:
+        head = parts[0].split()
+        # A escolha começa na última palavra antes do "ou" ("selvagens ou da fazenda", "crepom ou seda").
+        options += [head[-1] if head else "", *parts[1:]]
+        main = " ".join(head[:-1])
+    return main, [o.strip() for o in options if o.strip()]
+
+
 def core_words(name: str) -> list[str]:
-    """Palavras que definem o item ("cola", "branca"), sem números, medidas, cores e palavras vazias."""
+    """Palavras que definem o item ("cola", "branca"), sem números, medidas, cores e palavras vazias.
+    Observações entre parênteses e alternativas com "ou" ficam de fora (veja `option_words`)."""
+    return _words_of(_main_and_options(name)[0])
+
+
+def option_words(name: str) -> list[list[str]]:
+    """Alternativas do item: o anúncio precisa ter uma delas (quando existem) no modo exato."""
+    return [w for w in (_words_of(o) for o in _main_and_options(name)[1]) if w]
+
+
+def _words_of(name: str) -> list[str]:
     out = []
     for w in words(name):
         if w in STOPWORDS or w in _COLOR_OF or w in MULTI_COLOR or any(ch.isdigit() for ch in w) or len(w) < 2:
             continue
-        if w in {"g", "gr", "ml", "cm", "mm", "fls", "folha", "folhas", "nº", "n"}:
+        if w in {"g", "gr", "ml", "cm", "mm", "fls", "folha", "folhas", "nº", "n"} or w in NOTE_WORDS:
             continue
         s = stem(w)
         if s not in out:
@@ -154,6 +189,8 @@ def compare(reference: dict, title: str, strict: bool = False) -> tuple[str, lis
         need = len(core) if strict else max(1, math.floor(len(core) * 0.6))
         if sum(1 for w in core if w in tokens) < need:
             return "nome diferente do item", [], 0
+        if strict and reference.get("options") and not any(all(w in tokens for w in opt) for opt in reference["options"]):
+            return "não é nenhuma das opções pedidas", [], 0
         accessory = rf"\b(?:para|p/|pra)\s+(?:\w+\s+)?{re.escape(core[0])}"
         if re.search(accessory, t) and not re.search(accessory, plain(reference["text"])):
             return "acessório, não o próprio item", [], 0
@@ -235,7 +272,7 @@ def make_reference(item_name: str, item_color: str, reference_title: str, reques
     if "pack" in item_spec and "pack" not in ref_spec:
         merged.pop("pack", None)
     core = core_words(item_name) or core_words(reference_title)[:2]
-    return {"core": core, "title_core": core_words(reference_title), "spec": merged, "colors": want,
+    return {"core": core, "options": option_words(item_name), "title_core": core_words(reference_title), "spec": merged, "colors": want,
             "text": text, "tokens": {stem(w) for w in words(text)}, "need": need(item_name, requested)}
 
 

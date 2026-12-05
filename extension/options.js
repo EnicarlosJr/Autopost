@@ -1,4 +1,4 @@
-import {getConfig, setConfig} from './config.js';
+import {getConfig, setConfig, TASKS} from './config.js';
 const $ = id => document.getElementById(id);
 
 async function load() {
@@ -8,6 +8,7 @@ async function load() {
   $('interval').value = config.sendIntervalSeconds;
   $('apiBase').value = config.apiBase;
   $('remotePanel').value = config.remotePanel;
+  for (const task of TASKS) $(`task-${task}`).checked = config.tasks[task] !== false;
   $('state').textContent = `${apiToken ? 'Conectado ao painel.' : 'Sem login: abra o painel e entre.'}${queueStatus ? ` Última atividade da fila: ${queueStatus.text}` : ''}`;
 }
 
@@ -30,7 +31,8 @@ async function applyRemotePanel(value) {
 $('save').onclick = async () => {
   try {
     const remote = await applyRemotePanel($('remotePanel').value.trim());
-    await setConfig({autoSend: $('autoSend').checked, sendIntervalSeconds: Number($('interval').value), apiBase: $('apiBase').value.trim(), ...remote});
+    const tasks = Object.fromEntries(TASKS.map(task => [task, $(`task-${task}`).checked]));
+    await setConfig({tasks, autoSend: $('autoSend').checked, sendIntervalSeconds: Number($('interval').value), apiBase: $('apiBase').value.trim(), ...remote});
     $('result').textContent = remote.remotePanel ? `Opções salvas. Abra ${remote.remotePanel} e faça login.` : 'Opções salvas.';
   } catch (error) {
     $('result').textContent = error.message || String(error);

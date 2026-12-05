@@ -140,15 +140,18 @@ def _close(a: float, b: float) -> bool:
     return abs(a - b) <= max(0.01, 0.01 * max(a, b))
 
 
-def compare(reference: dict, title: str) -> tuple[str, list[str], int]:
-    """Confere um anúncio contra a referência. Devolve (motivo da recusa ou "", sinais bons, pontos de medida)."""
+def compare(reference: dict, title: str, strict: bool = False) -> tuple[str, list[str], int]:
+    """Confere um anúncio contra a referência. Devolve (motivo da recusa ou "", sinais bons, pontos de medida).
+
+    strict (coletivo no piloto automático): só passa o que é exatamente o pedido. O anúncio precisa ter todas
+    as palavras do item, dizer cada medida pedida, a cor pedida e a variação pedida (espiral, permanente…)."""
     t = plain(title)
     tokens = {stem(w) for w in words(t)}
     core = reference["core"]
     if core:
         if core[0] not in tokens:
             return f'não é "{core[0]}"', [], 0
-        need = max(1, math.floor(len(core) * 0.6))
+        need = len(core) if strict else max(1, math.floor(len(core) * 0.6))
         if sum(1 for w in core if w in tokens) < need:
             return "nome diferente do item", [], 0
         accessory = rf"\b(?:para|p/|pra)\s+(?:\w+\s+)?{re.escape(core[0])}"
@@ -163,6 +166,8 @@ def compare(reference: dict, title: str) -> tuple[str, list[str], int]:
     for unit, values in reference["spec"].items():
         mine = found.get(unit)
         if not mine:
+            if strict and unit != "pack":
+                return f"não diz {UNIT_LABEL[unit].format(_fmt(sorted(values)[0]))}", [], 0
             if unit != "pack":
                 points -= 6
             continue
@@ -185,6 +190,8 @@ def compare(reference: dict, title: str) -> tuple[str, list[str], int]:
         mine, theirs = _variant(reference["text"], group), _variant(t, group)
         if mine is not None and theirs is not None and mine != theirs:
             return f'é "{group[theirs][0]}", não "{group[mine][0]}"', [], 0
+        if strict and mine is not None and theirs is None:
+            return f'não diz se é "{group[mine][0]}"', [], 0
     want = reference["colors"]
     have, multi = colors(t)
     if want:
@@ -195,6 +202,8 @@ def compare(reference: dict, title: str) -> tuple[str, list[str], int]:
         if have & want:
             good.append("cor " + "/".join(sorted(have & want)))
             points += 5
+        elif strict:
+            return f"não diz a cor ({', '.join(sorted(want))})", [], 0
         else:
             points -= 5
     return "", good, points
@@ -286,9 +295,9 @@ def buying(reference: dict, c: dict) -> dict:
 
 
 def accept(reference: dict, candidates: list[dict], taken_urls: set | None = None, taken_catalogs: set | None = None,
-           reference_catalog: str = "", suspicious=None) -> tuple[list[dict], Counter]:
+           reference_catalog: str = "", suspicious=None, strict: bool = False) -> tuple[list[dict], Counter]:
     """Anúncios que cumprem o pedido (mesmo produto, medida, cor, confiabilidade), com nota e custo.
-    Do mesmo produto de catálogo fica só a oferta mais barata."""
+    Do mesmo produto de catálogo fica só a oferta mais barata. strict: só o que é exatamente o pedido."""
     taken_urls, taken_catalogs = taken_urls or set(), taken_catalogs or set()
     reasons: Counter = Counter()
     accepted, seen_catalog = [], {}
@@ -300,7 +309,7 @@ def accept(reference: dict, candidates: list[dict], taken_urls: set | None = Non
         if bad:
             reasons[f'baixa confiabilidade ("{bad}")'] += 1
             continue
-        reason, good, points = compare(reference, c.get("title", ""))
+        reason, good, points = compare(reference, c.get("title", ""), strict)
         same_catalog = bool(reference_catalog and c.get("catalog_product_id") == reference_catalog)
         if same_catalog:
             reason, points = "", points + 10

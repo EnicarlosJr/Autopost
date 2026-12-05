@@ -37,6 +37,7 @@ def slot_label(section: str, slot: int, label: str = "") -> str:
 CLAIM_MINUTES = 10
 SEARCH_LEASE_MINUTES = 10
 AUTO_SLOTS = 3                              # o piloto automático cuida das opções 1 a 3 de cada item
+STALL_MINUTES = 10                         # buscas na fila e nada pego pela extensão há 10 min: aviso no painel
 AUTO_GAP = timedelta(seconds=90)            # intervalo entre as buscas do piloto automático
 ERROR_BACKOFF = timedelta(hours=2)          # conferência que falhou só volta depois de 2 h
 UNAVAILABLE = "indisponível"
@@ -691,6 +692,11 @@ def _option_cost(option: SchoolListOption, product: Product, item: SchoolListIte
     return round(price * qty, 2)
 
 
+def exact_only(item: SchoolListItem) -> bool:
+    """Itens do coletivo recebem só opções que são exatamente o pedido."""
+    return (item.section or "coletivo") == "coletivo"
+
+
 def apply_autopilot(db: Session, item: SchoolListItem, candidates: list[dict], ref_title: str = "", ref_catalog: str = "",
                     suspicious=None) -> int:
     """Resultados de uma busca viram as opções automáticas do item e dos iguais (cada um pelo seu pedido).
@@ -711,11 +717,16 @@ def apply_autopilot(db: Session, item: SchoolListItem, candidates: list[dict], r
         free = [slot for slot in range(min(AUTO_SLOTS, max_slots(target.section)))
                 if slot not in {o.slot for o, _ in pinned}]
         reference = matching.make_reference(target.name, target.color, ref_title, target.requested)
+        # Coletivo: só o que é exatamente o pedido (a escola compara item por item). Individual aceita parecidos.
+        strict = exact_only(target)
         accepted, _ = matching.accept(reference, pool, {p.original_url for _, p in pinned},
-                                      {catalog_id(p.original_url) for _, p in pinned} - {""}, ref_catalog, suspicious)
+                                      {catalog_id(p.original_url) for _, p in pinned} - {""}, ref_catalog, suspicious, strict)
         current = []
         for o, p in autos:
             cost = _option_cost(o, p, target)
+            # Automática que não é exatamente o pedido (de antes da regra) sai e dá lugar a uma exata.
+            if strict and p.title and matching.compare(reference, p.title, True)[0]:
+                continue
             if cost is not None and o.slot in free:
                 current.append({"url": p.original_url, "catalog_id": catalog_id(p.original_url), "cost": cost, "slot": o.slot})
         chosen = matching.auto_choice(accepted, current, len(free))
@@ -886,7 +897,11 @@ def autopilot_overview(db: Session, owner_id: int) -> dict:
                                                               "original_url": main["original_url"],
                                                               "affiliate_url": main["affiliate_url"], "items": 0})
                 entry["items"] += 1
+    # A extensão pegou alguma busca há pouco? Com buscas na fila e nada pego há 10 min, a busca está parada.
+    last_pickup = aware(db.scalar(select(func.max(SchoolItemSearch.started_at)).where(SchoolItemSearch.owner_id == owner_id)))
+    stalled = queued > 0 and (last_pickup is None or last_pickup < moment - timedelta(minutes=STALL_MINUTES))
     return {"enabled": autopilot_on(db), "round_start": start.isoformat(), "requests": len(groups),
+            "last_pickup_at": last_pickup.isoformat() if last_pickup else None, "stalled": stalled,
             "items": len(ids), "searched_today": searched, "queued": queued, "failed_today": failed,
             "auto_options": sum(1 for o, _ in rows if o.auto), "pinned_options": sum(1 for o, _ in rows if not o.auto),
             "empty": empty, "pinned_unavailable": pinned_out,

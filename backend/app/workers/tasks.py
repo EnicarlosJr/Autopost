@@ -181,3 +181,21 @@ def poll_telegram():
         return {"created": created, "dispatched": dispatched}
     finally:
         db.close()
+
+
+@celery_app.task(name="school.autopilot_queue")
+def queue_school_autopilot():
+    """Piloto automático das listas: põe na fila a busca do dia de cada dono, sem depender da extensão pedir."""
+    from sqlalchemy import select
+    from app.models.school import SchoolList
+    from app.school_lists.service import queue_auto_searches
+    db = SessionLocal()
+    try:
+        total = 0
+        for owner_id in db.scalars(select(SchoolList.owner_id).distinct()):
+            if owner_id is not None:
+                total += queue_auto_searches(db, owner_id)
+        db.commit()
+        return {"queued": total}
+    finally:
+        db.close()

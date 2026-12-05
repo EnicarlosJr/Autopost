@@ -198,7 +198,8 @@ class Release(BaseModel):
 @router.get("/autopilot")
 def autopilot(db: Session = Depends(get_db), user: User = Depends(require_user)):
     """Piloto automático: andamento da busca do dia e o que precisa de você (itens sem opção, fixadas que
-    acabaram, opções principais sem link de afiliado)."""
+    acabaram, opções principais sem link de afiliado). Já põe na fila a busca do dia, se chegou a hora."""
+    service.queue_auto_searches(db, user.id)
     return service.autopilot_overview(db, user.id)
 
 @router.put("/autopilot")

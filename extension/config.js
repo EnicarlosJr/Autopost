@@ -6,12 +6,17 @@ export const DEFAULTS = {
   remotePanel: '',
   autoSend: false,          // envio automático da fila, mesmo com o painel fechado
   sendIntervalSeconds: 60,  // intervalo entre mensagens da fila
+  // O que este Chrome faz sozinho (dá para dividir entre computadores; o que você pede no painel roda sempre):
+  //   send: links de afiliado e preço antes do envio; copy: ofertas copiadas (Telegram e grupos do WhatsApp);
+  //   searches: buscas das campanhas, radar e buscas automáticas; lists: listas escolares (piloto e conferência de preços).
+  tasks: {send: true, copy: true, searches: true, lists: true},
 };
+export const TASKS = ['send', 'copy', 'searches', 'lists'];
 export const MIN_INTERVAL_SECONDS = 20; // trava de segurança entre duas mensagens quaisquer
 
 export async function getConfig() {
   const stored = await chrome.storage.local.get(Object.keys(DEFAULTS));
-  return {...DEFAULTS, ...stored};
+  return {...DEFAULTS, ...stored, tasks: {...DEFAULTS.tasks, ...(stored.tasks || {})}};
 }
 
 export async function setConfig(values) {
@@ -20,6 +25,7 @@ export async function setConfig(values) {
   if (typeof values.panelUrl === 'string' && /^https?:\/\//.test(values.panelUrl)) clean.panelUrl = values.panelUrl.replace(/\/+$/, '');
   if (typeof values.remotePanel === 'string' && (values.remotePanel === '' || /^https:\/\/[^/]+$/.test(values.remotePanel))) clean.remotePanel = values.remotePanel;
   if (typeof values.autoSend === 'boolean') clean.autoSend = values.autoSend;
+  if (values.tasks && typeof values.tasks === 'object') clean.tasks = Object.fromEntries(TASKS.map(k => [k, values.tasks[k] !== false]));
   if (Number.isFinite(values.sendIntervalSeconds)) clean.sendIntervalSeconds = Math.max(MIN_INTERVAL_SECONDS, Math.round(values.sendIntervalSeconds));
   await chrome.storage.local.set(clean);
   return getConfig();

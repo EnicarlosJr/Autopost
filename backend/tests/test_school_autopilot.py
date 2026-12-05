@@ -163,10 +163,19 @@ def test_real_cpcm_list_end_to_end(env, monkeypatch):
     while (due := client.get("/api/school-searches/due").json()) and n < 400:
         n += 1
         item = next(i for lst in lists for i in client.get(f"/api/school-lists/{lst['id']}").json()["items"] if i["id"] == due["item_id"])
+        # O termo digitado no site não leva observações nem alternativas (o ML não acha nada com elas).
+        term = due["terms"][0]["term"]
+        assert "(" not in term and " ou " not in f" {term} " and "conforme" not in term.lower(), term
         r = client.post(f"/api/school-searches/{due['id']}/results", json={"items": listings_for(item["name"], item["color"], n)})
         assert r.status_code == 200, r.text
         done += 1
+        # Busca que preencheu opções não aparece como "não achou nada".
+        if r.json()["status"] == "no_results":
+            assert not client.get("/api/school-lists/autopilot").json()["recent"][0]["changed"]
     overview = client.get("/api/school-lists/autopilot").json()
+    recent = overview["recent"]
+    assert len(recent) == 8 and all(r["read"] == 4 and r["term"] for r in recent)
+    assert any(r["accepted"] for r in recent)
     assert done >= overview["requests"] - 1 and overview["queued"] == 0 and not overview["stalled"]
     filled = [i for lst in lists for i in client.get(f"/api/school-lists/{lst['id']}").json()["items"] if i["options"]]
     total = sum(len(client.get(f"/api/school-lists/{lst['id']}").json()["items"]) for lst in lists)
@@ -175,3 +184,18 @@ def test_real_cpcm_list_end_to_end(env, monkeypatch):
     cola_now = next(i for i in client.get(f"/api/school-lists/{lists[0]['id']}").json()["items"] if i["id"] == cola["id"])
     slots = {o["slot"]: o for o in cola_now["options"]}
     assert slots[0]["product_id"] == pinned and not slots[0]["auto"] and slots[1]["auto"]
+
+
+def test_search_text_drops_notes_and_alternatives():
+    cases = {
+        "Tinta guache 250 ml amarelo pêssego, amarelo limão ou amarelo ouro (conforme a turma)": "Tinta guache 250 ml amarelo pêssego",
+        "Folhas A3 encadernadas (caderno ou bloco de desenho A3)": "Folhas A3 encadernadas",
+        "Balão nº 9 laranja ou transparente (conforme a turma)": "Balão n 9 laranja",
+        "Dicionário inglês-português / português-inglês": "Dicionário inglês-português",
+        "Giz de cera (caixa)": "Giz de cera",
+        "Cola branca 90 g": "Cola branca 90 g",
+    }
+    for name, text in cases.items():
+        assert matching.search_text(name) == text
+    terms = matching.build_terms("Papel crepom", "verde ou laranja", "")
+    assert terms[0]["term"] == "Papel crepom verde" and terms[0]["url"].endswith("/papel-crepom-verde")

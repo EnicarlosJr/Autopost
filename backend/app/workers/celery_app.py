@@ -25,6 +25,8 @@ celery_app.conf.update(
         "release-scheduled-publications": {"task": "publications.release_due", "schedule": 30.0},
         # Canais do Telegram copiados para o WhatsApp (cada canal é lido no máximo a cada 2 min).
         "poll-telegram": {"task": "telegram.poll", "schedule": 60.0},
+        # Piloto automático das listas escolares: a busca do dia entra na fila mesmo sem o painel aberto.
+        "school-autopilot-queue": {"task": "school.autopilot_queue", "schedule": 300.0},
         "recover-stuck-items": {"task": "maintenance.recover_stuck", "schedule": 120.0},
         "cleanup-old-logs": {"task": "maintenance.cleanup_logs", "schedule": crontab(hour=4, minute=17)},
         # Atualiza o catálogo de categorias do Mercado Livre uma vez por semana (se o servidor tiver acesso).

@@ -13,6 +13,8 @@ import {api, apiBase64, refreshTokenIfDue} from './api.js';
 globalThis.__autopostTest = {sendInWhatsApp: __test_sendInWhatsApp, generateAffiliateLink: __test_generateAffiliateLink};
 
 const ALARM = 'autopost-queue';
+const SCHOOL_TURN_MS = 2 * 60 * 1000;
+let lastSchoolTurn = 0;
 
 async function ensureAlarm() {
   if (!await chrome.alarms.get(ALARM)) chrome.alarms.create(ALARM, {periodInMinutes: 0.5});
@@ -44,32 +46,51 @@ ensureRemoteBridge();
 chrome.alarms.onAlarm.addListener(async alarm => {
   if (alarm.name !== ALARM) return;
   await refreshTokenIfDue();
+  // Cada Chrome faz só as tarefas marcadas nas Opções (dá para dividir o trabalho entre computadores).
+  const {tasks} = await getConfig();
   const sent = await processQueueOnce();
   if (isSending() || sent?.sent) return;
   // Grupos do WhatsApp copiados: a leitura vem antes de tudo (só depende da aba do WhatsApp, livre agora).
   // Antes ela ficava atrás da preparação de links e das buscas e, com a fila cheia, só rodava com "Ler agora".
-  if (!isReadingWhatsApp()) {
+  if (tasks.copy && !isReadingWhatsApp()) {
     const copied = await runDueWhatsAppRead();
     if (copied && copied.read) return;
   }
+  // Busca das listas escolares (piloto automático): ganha a vez pelo menos a cada 2 min (a cada volta, se este
+  // Chrome só cuida das listas). Antes ficava no fim da fila e, com o Autopost ocupado, quase nunca rodava.
+  const onlyLists = tasks.lists && !tasks.send && !tasks.copy && !tasks.searches;
+  if (tasks.lists && !isSending() && !isSearching() && (onlyLists || Date.now() - lastSchoolTurn > SCHOOL_TURN_MS)) {
+    lastSchoolTurn = Date.now();
+    const school = await runDueSchoolSearch();
+    if (school && !school.skipped) return;
+  }
   // Sem envio agora: prepara o link de afiliado da próxima publicação e, se não havia nada, roda as buscas.
-  const prepared = await prepareUpcoming();
-  if (prepared?.prepared || prepared?.skipped === 'busy') return;
+  if (tasks.send) {
+    const prepared = await prepareUpcoming();
+    if (prepared?.prepared || prepared?.skipped === 'busy') return;
+  }
   // Ofertas do Telegram envelhecem rápido: leem antes das buscas.
-  if (!isSending() && !isSearching() && !isRefreshingLists() && !isReadingTelegram()) {
+  if (tasks.copy && !isSending() && !isSearching() && !isRefreshingLists() && !isReadingTelegram()) {
     const telegram = await runDueTelegram();
     if (telegram && !telegram.skipped) return;
   }
   // Buscas só rodam quando não há envio em andamento. As da campanha têm prioridade.
   if (!isSending() && !isSearching() && !isRefreshingLists()) {
-    const campaign = await runDueCampaignSearch();
-    if (campaign?.skipped !== 'none') return;
-    // Equivalentes das listas escolares: você está esperando as sugestões na tela.
-    const school = await runDueSchoolSearch();
-    if (school && !school.skipped) return;
-    const search = await runDueSearch();
+    if (tasks.searches) {
+      const campaign = await runDueCampaignSearch();
+      // Erro na busca da campanha (servidor fora, rota com problema) não trava as outras buscas.
+      if (campaign && !campaign.skipped && !campaign.error) return;
+      if (campaign?.skipped === 'running') return;
+    }
+    if (tasks.lists) {
+      // Equivalentes das listas escolares: você está esperando as sugestões na tela.
+      lastSchoolTurn = Date.now();
+      const school = await runDueSchoolSearch();
+      if (school && !school.skipped) return;
+    }
+    const search = tasks.searches ? await runDueSearch() : null;
     // Sem busca na hora: reconfere o preço de um produto das listas escolares.
-    if (!search || search.skipped) refreshNextListProduct();
+    if (tasks.lists && (!search || search.skipped)) refreshNextListProduct();
   }
 });
 ensureAlarm();
@@ -85,6 +106,7 @@ async function status() {
     sending: isSending(),
     searching: isSearching(),
     auto_send: config.autoSend,
+    tasks: config.tasks,
     send_interval_seconds: config.sendIntervalSeconds,
     min_interval_seconds: MIN_INTERVAL_SECONDS,
     next_send_in_seconds: await nextSendIn(),

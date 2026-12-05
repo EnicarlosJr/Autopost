@@ -8,6 +8,15 @@
     <p id="state" class="status"></p>
     <label class="check"><input id="autoSend" type="checkbox"> Enviar a fila automaticamente, mesmo com o painel fechado</label>
     <p class="hint">Precisa do WhatsApp Web aberto em uma aba deste Chrome. A extensão confere a fila a cada 30 segundos.</p>
+    <fieldset style="border:1px solid #ddd;border-radius:8px;padding:10px 12px;margin:12px 0">
+      <legend style="font-weight:700">O que este Chrome faz sozinho</legend>
+      <label class="check"><input id="task-send" type="checkbox"> Links de afiliado e preço antes do envio</label>
+      <label class="check"><input id="task-copy" type="checkbox"> Copiar ofertas (Telegram e grupos do WhatsApp)</label>
+      <label class="check"><input id="task-searches" type="checkbox"> Buscas das campanhas, radar e buscas automáticas</label>
+      <label class="check"><input id="task-lists" type="checkbox"> Listas escolares (piloto automático e conferência de preços)</label>
+      <p class="hint">Para dividir o trabalho entre computadores: deixe as listas escolares só no outro computador, por exemplo.
+        Cada tarefa precisa estar marcada em pelo menos um Chrome ligado. O que você pede pelo painel (botões) roda sempre.</p>
+    </fieldset>
     <label>Intervalo entre mensagens (segundos) <input id="interval" type="number" min="20" step="5"></label>
     <label>Painel online (produção) <input id="remotePanel" type="url" placeholder="https://painel.seudominio.com.br"></label>
     <p class="hint">Só para o sistema no servidor. O Chrome vai pedir permissão para a extensão funcionar nesse endereço. Vazio = só o painel local (localhost:5173).</p>

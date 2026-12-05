@@ -191,10 +191,13 @@ function AutopilotCard() {
         {data.queued > 0 && ` · ${data.queued} na fila`}{data.failed_today > 0 && ` · ${data.failed_today} falharam`}</Typography>
         <Typography fontSize={13} color="text.secondary">{data.auto_options} automáticas · {data.pinned_options} fixadas</Typography></Stack>
       <LinearProgress variant="determinate" value={pct} sx={{mt: .75, height: 6, borderRadius: 3}}/>
+      {data.stalled && <Alert severity="warning" sx={{mt: 1.5}}>Há {data.queued} busca(s) na fila, mas a extensão não pega nenhuma
+        {data.last_pickup_at ? ` desde ${new Date(data.last_pickup_at).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : ' ainda'}.
+        Confira se o Chrome está aberto com a extensão do Autopost (versão nova), logada neste painel. Depois clique em "Buscar tudo agora".</Alert>}
     </Box>}
     <Stack direction="row" gap={1} flexWrap="wrap" mt={1.5}>
       <Button size="small" variant="outlined" disabled={!data.enabled || Boolean(busy)}
-        onClick={() => run('run', async () => { kickSchoolSearch(() => {}); return `${(await api.post<{queued: number}>('/school-lists/autopilot/run')).data.queued} busca(s) na fila. A extensão faz uma a cada 1 a 2 minutos.`; })}>
+        onClick={() => run('run', async () => { const queued = (await api.post<{queued: number}>('/school-lists/autopilot/run')).data.queued; kickSchoolSearch(() => {}); return `${queued} busca(s) na fila. A extensão faz uma a cada 1 a 2 minutos.`; })}>
         Buscar tudo agora</Button>
       {data.pinned_options > 0 && <Button size="small" disabled={!data.enabled || Boolean(busy)}
         onClick={async () => { if (await ask('Deixar tudo no automático?', `As ${data.pinned_options} opções escolhidas por você nas opções 1 a 3 passam para o automático: a próxima busca pode trocá-las por mais baratas.`, 'Deixar no automático'))

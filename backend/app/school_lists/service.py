@@ -37,6 +37,7 @@ def slot_label(section: str, slot: int, label: str = "") -> str:
 CLAIM_MINUTES = 10
 SEARCH_LEASE_MINUTES = 10
 AUTO_SLOTS = 3                              # o piloto automático cuida das opções 1 a 3 de cada item
+STALL_MINUTES = 10                         # buscas na fila e nada pego pela extensão há 10 min: aviso no painel
 AUTO_GAP = timedelta(seconds=90)            # intervalo entre as buscas do piloto automático
 ERROR_BACKOFF = timedelta(hours=2)          # conferência que falhou só volta depois de 2 h
 UNAVAILABLE = "indisponível"
@@ -886,7 +887,11 @@ def autopilot_overview(db: Session, owner_id: int) -> dict:
                                                               "original_url": main["original_url"],
                                                               "affiliate_url": main["affiliate_url"], "items": 0})
                 entry["items"] += 1
+    # A extensão pegou alguma busca há pouco? Com buscas na fila e nada pego há 10 min, a busca está parada.
+    last_pickup = aware(db.scalar(select(func.max(SchoolItemSearch.started_at)).where(SchoolItemSearch.owner_id == owner_id)))
+    stalled = queued > 0 and (last_pickup is None or last_pickup < moment - timedelta(minutes=STALL_MINUTES))
     return {"enabled": autopilot_on(db), "round_start": start.isoformat(), "requests": len(groups),
+            "last_pickup_at": last_pickup.isoformat() if last_pickup else None, "stalled": stalled,
             "items": len(ids), "searched_today": searched, "queued": queued, "failed_today": failed,
             "auto_options": sum(1 for o, _ in rows if o.auto), "pinned_options": sum(1 for o, _ in rows if not o.auto),
             "empty": empty, "pinned_unavailable": pinned_out,

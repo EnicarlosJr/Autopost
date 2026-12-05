@@ -91,3 +91,23 @@ def test_overview_lists_items_without_options(env):
     client.post(f"/api/school-lists/{lid}/items", json={"name": "Régua 30 cm"})
     overview = client.get("/api/school-lists/autopilot").json()
     assert [e["name"] for e in overview["empty"]] == ["Régua 30 cm"] and overview["empty"][0]["where"][0]["grade"] == "1º ano"
+
+
+def test_daily_searches_queue_without_the_extension_and_warn_when_stalled(env, monkeypatch):
+    """A busca do dia entra na fila pelo servidor (beat e painel), sem esperar a extensão pedir; com buscas
+    na fila e nada pego há 10 min, o painel avisa."""
+    from datetime import datetime, timezone
+    from app.workers import tasks
+    client, Session = env
+    noon = datetime(2026, 12, 5, 15, 0, tzinfo=timezone.utc)                # 12h em Brasília
+    monkeypatch.setattr(service, "now", lambda: noon)
+    lid = client.post("/api/school-lists", json={"school": "A", "grade": "1º ano", "year": 2027}).json()["id"]
+    client.post(f"/api/school-lists/{lid}/items", json={"name": "Régua 30 cm"})
+    client.post(f"/api/school-lists/{lid}/items", json={"name": "Borracha branca"})
+    monkeypatch.setattr(tasks, "SessionLocal", Session)
+    assert tasks.queue_school_autopilot() == {"queued": 2}
+    assert tasks.queue_school_autopilot() == {"queued": 0}                   # uma por dia
+    overview = client.get("/api/school-lists/autopilot").json()
+    assert overview["queued"] == 2 and overview["stalled"] and overview["last_pickup_at"] is None
+    assert client.get("/api/school-searches/due").json()["item_id"]          # a extensão pegou uma
+    assert not client.get("/api/school-lists/autopilot").json()["stalled"]

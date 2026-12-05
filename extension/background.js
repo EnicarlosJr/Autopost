@@ -13,6 +13,8 @@ import {api, apiBase64, refreshTokenIfDue} from './api.js';
 globalThis.__autopostTest = {sendInWhatsApp: __test_sendInWhatsApp, generateAffiliateLink: __test_generateAffiliateLink};
 
 const ALARM = 'autopost-queue';
+const SCHOOL_TURN_MS = 2 * 60 * 1000;
+let lastSchoolTurn = 0;
 
 async function ensureAlarm() {
   if (!await chrome.alarms.get(ALARM)) chrome.alarms.create(ALARM, {periodInMinutes: 0.5});
@@ -52,6 +54,13 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     const copied = await runDueWhatsAppRead();
     if (copied && copied.read) return;
   }
+  // Busca das listas escolares (piloto automático): ganha a vez pelo menos a cada 2 min. Antes ficava no fim da fila
+  // (atrás dos links, das ofertas copiadas e das campanhas) e, com o Autopost ocupado, quase nunca rodava.
+  if (!isSending() && !isSearching() && Date.now() - lastSchoolTurn > SCHOOL_TURN_MS) {
+    lastSchoolTurn = Date.now();
+    const school = await runDueSchoolSearch();
+    if (school && !school.skipped) return;
+  }
   // Sem envio agora: prepara o link de afiliado da próxima publicação e, se não havia nada, roda as buscas.
   const prepared = await prepareUpcoming();
   if (prepared?.prepared || prepared?.skipped === 'busy') return;
@@ -63,8 +72,11 @@ chrome.alarms.onAlarm.addListener(async alarm => {
   // Buscas só rodam quando não há envio em andamento. As da campanha têm prioridade.
   if (!isSending() && !isSearching() && !isRefreshingLists()) {
     const campaign = await runDueCampaignSearch();
-    if (campaign?.skipped !== 'none') return;
+    // Erro na busca da campanha (servidor fora, rota com problema) não trava as outras buscas.
+    if (campaign && !campaign.skipped && !campaign.error) return;
+    if (campaign?.skipped === 'running') return;
     // Equivalentes das listas escolares: você está esperando as sugestões na tela.
+    lastSchoolTurn = Date.now();
     const school = await runDueSchoolSearch();
     if (school && !school.skipped) return;
     const search = await runDueSearch();

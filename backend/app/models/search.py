@@ -1,6 +1,6 @@
 """Buscas automáticas de ofertas: buscas salvas, anúncios encontrados, histórico de preço e agenda por grupo."""
-from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, Numeric, String, Text
+from datetime import date, datetime, timezone
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database.session import Base
 
@@ -69,6 +69,9 @@ class Listing(Base):
     publication_id: Mapped[int | None] = mapped_column(ForeignKey("publications.id", ondelete="SET NULL"), nullable=True)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Memória do acervo: em quantos dias diferentes o anúncio apareceu nas buscas (o que volta sempre cansa o grupo).
+    seen_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    seen_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 class PricePoint(Base):

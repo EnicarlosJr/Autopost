@@ -19,7 +19,8 @@ from app.models.search import Listing
 from app.products.urls import normalize_product_url
 from app.publications.service import record_event
 from app.models.publication import ACTIVE_STATUSES, Publication
-from app.searches.service import OFFER_KINDS, OFFERS_MAX_PAGE, OFFERS_PAGES, offer_urls, pages_for, product_for, upsert_listing
+from app.searches.service import (OFFER_KINDS, OFFERS_MAX_PAGE, OFFERS_PAGES, front_pages, offer_urls, pages_for,
+                                  product_for, upsert_listing)
 
 LEASE_MINUTES = 10
 MAX_TERMS = 10
@@ -91,7 +92,10 @@ def pages_of(search: CampaignSearch) -> list[dict]:
         f = jl(search.filters, {})
         return offer_urls(offer_kinds(search), offer_categories(search),
                           int(f.get("offers_pages") or OFFERS_PAGES), int(f.get("offers_start") or 1))
-    return [page for term in terms_of(search) for page in pages_for(term)]
+    if jl(search.filters, {}).get("rotate_fronts") is False:
+        return [page for term in terms_of(search) for page in pages_for(term)]
+    # Cada busca (e cada palavra dentro dela) começa numa frente diferente: página 1, 2, 3 ou menor preço.
+    return [page for i, term in enumerate(terms_of(search)) for page in front_pages(term, (search.id or 0) + i)]
 
 
 def next_offers_start(db: Session, owner_id: int, pages: int) -> int:
@@ -149,6 +153,27 @@ def recently_used(db: Session, days: int) -> set[str]:
                       .where((Publication.status.in_(ACTIVE_STATUSES)) |
                              ((Publication.status == "sent") & (Publication.sent_at >= since)))).all()
     return set(rows)
+
+
+def posted_ages(db: Session, days: int = 14) -> dict[str, float]:
+    """Link do produto -> dias desde que foi postado ou entrou na fila (só os dos últimos N dias)."""
+    moment = now()
+    since = moment - timedelta(days=days)
+    rows = db.execute(select(Product.original_url, Publication.status, Publication.sent_at, Publication.created_at)
+                      .join(Publication, Publication.product_id == Product.id)
+                      .where((Publication.status.in_(ACTIVE_STATUSES)) |
+                             ((Publication.status == "sent") & (Publication.sent_at >= since)))).all()
+    out: dict[str, float] = {}
+    for url, status, sent_at, created_at in rows:
+        when = sent_at if status == "sent" and sent_at else None
+        age = 0.0 if when is None else max(0.0, (moment - _aware(when)).total_seconds() / 86400)
+        key = normalize_product_url(url)
+        out[key] = min(out.get(key, age), age)
+    return out
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def reject_reason(db: Session, search: CampaignSearch, listing: Listing, allowed: set[str], used: set[str] | None = None) -> str:

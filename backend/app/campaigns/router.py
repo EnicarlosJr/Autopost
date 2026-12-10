@@ -20,6 +20,7 @@ from app.campaigns import service
 from app.campaigns.service import clean_list, jload, tags_of
 from app.searches import ranking
 from app.searches.service import OFFER_KINDS
+from app.products.urls import normalize_product_url
 
 
 router = APIRouter(prefix="/api/campaigns", tags=["campaigns"])
@@ -554,7 +555,10 @@ def repeat_search(campaign_id: int, search_id: int, db: Session = Depends(get_db
 def _grouping(db: Session, s: CampaignSearch, rows: list) -> tuple[dict[int, "ranking.GroupInfo"], list["ranking.Offer"]]:
     """Agrupa os resultados nos filtros com os produtos que já estão na campanha (ids negativos)."""
     urls = search_service.in_campaign_urls(db, s.campaign_id)
-    offers = [ranking.Offer(l.id, l.title, l.price, l.ml_category_id, l.catalog_product_id, l.seller, l.score,
+    ages = search_service.posted_ages(db, ranking.POSTED_DAYS)
+    # Nota + novidade: o inédito sobe, o que aparece em toda busca e o que já foi postado há pouco descem.
+    offers = [ranking.Offer(l.id, l.title, l.price, l.ml_category_id, l.catalog_product_id, l.seller,
+                            l.score + ranking.freshness(l.seen_days, ages.get(normalize_product_url(l.url))),
                             eligible=True, taken=search_service.listing_in_campaign(l, urls)) for r, l in rows if r.matched]
     products = db.scalars(select(Product).join(CampaignProduct, CampaignProduct.product_id == Product.id)
                           .where(CampaignProduct.campaign_id == s.campaign_id))
@@ -574,9 +578,11 @@ def search_results(campaign_id: int, search_id: int, matched: str = "true", db: 
         rows = [(r, l) for r, l in rows if r.matched == (matched == "true")]
     cats = {m.id: m for m in db.scalars(select(MlCategory).where(MlCategory.id.in_({l.ml_category_id for _, l in rows if l.ml_category_id})))}
     urls = search_service.in_campaign_urls(db, s.campaign_id)
+    ages = search_service.posted_ages(db, ranking.POSTED_DAYS)
     out = []
     for r, l in rows:
         g = groups.get(l.id)
+        age = ages.get(normalize_product_url(l.url))
         in_campaign = search_service.listing_in_campaign(l, urls)
         out.append({"listing_id": l.id, "external_id": l.external_id, "title": l.title, "url": l.url, "image_url": l.image_url,
                     "price": l.price, "original_price": l.original_price, "price_note": l.price_note, "discount_pct": l.discount_pct,
@@ -585,6 +591,8 @@ def search_results(campaign_id: int, search_id: int, matched: str = "true", db: 
                     "ml_category_id": l.ml_category_id, "category_name": cats[l.ml_category_id].name if l.ml_category_id in cats else "",
                     "category_path": cats[l.ml_category_id].path_names if l.ml_category_id in cats else "",
                     "matched": r.matched, "reason": r.reason, "in_campaign": in_campaign,
+                    "seen_days": max(1, l.seen_days or 1), "posted_days_ago": None if age is None else round(age, 1),
+                    "freshness": ranking.freshness_label(l.seen_days, age), "fresh_points": ranking.freshness(l.seen_days, age),
                     "official_store": bool(l.official_store), "fulfillment": bool(l.fulfillment), "seller": l.seller,
                     # Agrupamento de parecidos (só para os que passaram nos filtros).
                     "group_key": g.key if g else l.id, "group_size": g.size if g else 1, "group_best": g.best if g else True,

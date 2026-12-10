@@ -33,7 +33,7 @@ def test_full_flow_niche_search_select_and_plan(env):
                     "keywords": defaults["include_keywords"], "exclude_keywords": defaults["exclude_keywords"], "filters": {"min_discount": 20}}).json()
     assert s["status"] == "queued" and s["niche_name"] == "Informática" and s["terms"] == ["ssd", "memória ram"]
     due = client.get("/api/campaign-searches/due").json()
-    assert due["id"] == s["id"] and due["terms"][1]["url"] == "https://lista.mercadolivre.com.br/mem%C3%B3ria-ram"
+    assert due["id"] == s["id"] and due["terms"][1]["url"].startswith("https://lista.mercadolivre.com.br/mem%C3%B3ria-ram")
     assert client.get("/api/campaign-searches/due").json() is None                       # reservada
     items = [_item(1, "MLB1672"), _item(2, "MLB1338"), _item(3, None), _item(4, "MLB1712", title="SSD usado"),
              _item(5, "MLB1712", original_price=210), _item(1, "MLB1672", term="memória ram"), {"external_id": "", "url": ""}]

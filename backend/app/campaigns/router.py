@@ -359,6 +359,8 @@ class SearchFilters(BaseModel):
     offers_match_keywords: bool = True    # nas ofertas, o título precisa citar uma das palavras
     # Pula anúncios de produtos já anunciados (na fila ou enviados) nos últimos N dias. 0 = não pula.
     skip_used_days: int = Field(default=0, ge=0, le=90)
+    # Busca por palavra: cada busca lê um pedaço diferente (página 1, 2, 3 ou menor preço). Falso = sempre a página 1.
+    rotate_fronts: bool = True
 
     @field_validator("offer_kinds")
     @classmethod

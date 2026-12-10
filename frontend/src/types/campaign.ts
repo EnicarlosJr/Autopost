@@ -63,6 +63,7 @@ export type SearchResult = {
   official_store?: boolean; fulfillment?: boolean; seller?: string;
   // Parecidos agrupados: o melhor de cada grupo (group_best) representa os outros.
   group_key?: number; group_size?: number; group_best?: boolean; cheapest?: boolean; similar_in_campaign?: boolean;
+  seen_days?: number; posted_days_ago?: number | null; freshness?: string; fresh_points?: number;
 };
 export type BestPick = {listing_ids: number[]; available: number; groups: number};
 export type CampaignProductRow = {

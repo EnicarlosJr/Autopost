@@ -14,6 +14,7 @@ from app.models.search import GroupSchedule, Listing, PricePoint
 from app.radar.thermometer import VERDICTS, measure
 from app.searches import ranking
 from app.searches.service import as_utc, local_zone
+from app.products.urls import normalize_product_url
 
 SOURCES = ("search", "offers")
 TRUST = {   # mesmos níveis da busca da campanha
@@ -142,8 +143,12 @@ def offers(db: Session, owner_id: int, day: date) -> list[dict]:
     moment = now()
     measured = {lid: measure(l.price, l.original_price, history.get(lid, []), as_utc(l.first_seen_at), moment)
                 for lid, l in listings.items()}
+    # O termômetro já dá o bônus do inédito; aqui entra só o cansaço (aparece todo dia, postado há pouco).
+    from app.campaigns.search_service import posted_ages
+    ages = posted_ages(db, ranking.POSTED_DAYS)
+    tired = {lid: min(0.0, ranking.freshness(l.seen_days, ages.get(normalize_product_url(l.url)))) for lid, l in listings.items()}
     offers_ = [ranking.Offer(l.id, l.title, l.price, l.ml_category_id, l.catalog_product_id, l.seller,
-                             measured[l.id].rank(l.score)) for l in listings.values()]
+                             measured[l.id].rank(l.score) + tired[l.id]) for l in listings.values()]
     groups = ranking.group_offers(offers_)
     out = []
     for lid, listing in listings.items():
@@ -157,7 +162,8 @@ def offers(db: Session, owner_id: int, day: date) -> list[dict]:
                     "discount_pct": listing.discount_pct, "rating": listing.rating, "sold": listing.sold,
                     "official_store": bool(listing.official_store), "fulfillment": bool(listing.fulfillment),
                     "free_shipping": bool(listing.free_shipping), "seller": listing.seller, "score": listing.score,
-                    "rank": round(t.rank(listing.score), 1), "niches": niches.get(lid, []),
+                    "rank": round(t.rank(listing.score) + tired[lid], 1), "niches": niches.get(lid, []),
+                    "freshness": ranking.freshness_label(listing.seen_days, ages.get(normalize_product_url(listing.url))),
                     "group_size": g.size if g else 1, "thermometer": t.as_dict()})
     out.sort(key=lambda o: -o["rank"])
     return out[:MAX_OFFERS]

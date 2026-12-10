@@ -81,7 +81,8 @@ backend/migrations/versions/   0001 → 0019 (0011 catálogo, 0012–0013 busca 
                                0033 telegram_sources.mode: "instant" (na hora) | "daily" (como campanha),
                                0034 landing_pages/landing_files/landing_events: páginas dos grupos com Pixel e API de Conversões,
                                0035 school_list_options.auto e automation_rules.school_autopilot: piloto automático das listas,
-                               0036 telegram_sources.read_log: últimas 20 leituras de cada canal)
+                               0036 telegram_sources.read_log: últimas 20 leituras de cada canal,
+                               0037 listings.seen_days/seen_on: memória do acervo para novidade x cansaço)
 backend/tests/                 pytest (README diz 74 testes); fixture HTML do ML
 extension/
   background.js   service worker: recebe pedidos do painel, roda a fila automática e as buscas
@@ -127,6 +128,7 @@ tests_e2e/        Playwright com páginas simuladas do ML e do WhatsApp (7 teste
 - **Preço condicionado ao pagamento:** `price` é o preço em destaque e `price_note` a condição ("no Pix", "com saldo no Mercado Pago"); `regular_price` é o de "outros meios"/cartão. `search_reader.js` (`paymentNote`, `regularFrom`) e `reader.js` leem os dois. Cupons de afiliado: a Central (`/afiliados/hub`) gera códigos com prefixo do afiliado; ainda não integrado (falta o HTML da seção de cupons).
 - **Radar diário (`app/radar/`):** `radar_settings` por dono (ligado, hora, nichos, fontes, confiabilidade, `last_run_date`). `ensure_today` roda dentro de `GET /campaign-searches/due`: no horário, cria uma busca por nicho e fonte (`campaigns.router.niche_searches`, a mesma da busca por nichos) com `campaign_id` vazio, `owner_id` e `radar_date`; a fila (`search_service.next_due`) é por `owner_id`. `GET /api/radar/offers` junta os resultados nos filtros do dia, agrupa parecidos e aplica o **termômetro** (`radar/thermometer.measure`, puro: menor/média/maior em 30 dias do `price_history`, veredito lowest | below_avg | normal | fake_discount | short_history, `fake_from` para "De" 15% acima do maior visto, quedas desde ontem e na semana, novidade; `rank` = nota + veredito + queda + novidade). Tela `RadarPage.tsx` (/radar, "Ofertas do dia").
 - **Busca por nicho (`POST /campaigns/{id}/searches/by-niches`):** uma busca por nicho, com categorias, palavras, exclusões e público do nicho; os filtros enviados valem para todas, menos o público. Mais de 10 palavras vira mais de uma busca (`MAX_TERMS`).
+- **Novidade x cansaço (`ranking.freshness`, migração 0037):** `listings.seen_days`/`seen_on` contam em quantos dias o anúncio apareceu (`upsert_listing`, um por dia). Ajuste da nota: +8 no 1º dia, −1,5 por dia a partir do 4º (teto −12), −25 a −12,5 se postado ou na fila nos últimos 14 dias (`search_service.posted_ages`). Entra em `campaigns.router._grouping` (ordem e Melhores N; resultados trazem `seen_days`, `posted_days_ago`, `freshness`, `fresh_points`) e no radar (só a parte negativa, porque o termômetro já dá +6 ao inédito). **Frentes de busca (`searches.service.front_pages`, `SEARCH_FRONTS`):** busca por palavra da campanha e do radar gira entre página 1, `_Desde_49` (pág. 2), `_OrderId_PRICE_ASC` e `_Desde_97` (pág. 3) pelo id da busca + posição do termo; `filters.rotate_fronts = false` volta à página 1; ofertas e links não giram. Endereços não conferidos no site real (o contêiner é bloqueado).
 - **Melhores N (`ranking.pick_best`, `POST /campaigns/{id}/searches/{sid}/best`):** um por grupo, sem grupos já na campanha; limita por categoria (~40% de N quando há várias) e por loja (2), com penalidade para títulos parecidos com os já escolhidos; se os limites travarem, completa sem eles.
 - **Estilo da publicação (`Publication.style()`):** forma de envio = da publicação, senão da campanha, senão do perfil. Modelo da mensagem e marca d'água = da campanha se `campaigns.custom_style`, senão do perfil (`publications.service.template_for`). #publi e selo de desconto (`show_discount`) = sempre do perfil. Ao mudar o preço, cada publicação é comparada com o texto padrão do seu próprio modelo (`products.service._standard_texts`).
 - **Perfil = `automation_rules` (linha única).** Editado em Meu perfil > Mensagem e foto (`StyleSettings.tsx`, `TemplateEditor.tsx`); Configurações ficou só com a automação dos produtos e o histórico.
@@ -199,7 +201,7 @@ Cuidados: o roteiro se baseia em resumos de terceiros dos Termos do ML, então o
 ## Convenções
 
 - Textos de interface, erros e comentários em PT-BR, frases curtas e diretas.
-- Toda mudança de schema vem com migração Alembic numerada (próxima: `0037_…`), idempotente (checa colunas com `inspect`, como as atuais).
+- Toda mudança de schema vem com migração Alembic numerada (próxima: `0038_…`), idempotente (checa colunas com `inspect`, como as atuais).
 - Listas da API aceitam `limit`/`offset` e devolvem `X-Total-Count`.
 - Seletores do WhatsApp só em `whatsapp.js > sendInWhatsApp`; leitura de página só em `reader.js`/`search_reader.js`.
 - Ao mudar regra de negócio: atualizar o teste correspondente e o README.

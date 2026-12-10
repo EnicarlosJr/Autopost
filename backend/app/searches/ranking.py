@@ -13,6 +13,36 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+# ---------------------------------------------------------------- novidade x cansaço
+
+FRESH_BONUS = 8          # anúncio que apareceu pela primeira vez hoje
+TIRED_FROM = 4           # a partir de quantos dias aparecendo começa a perder pontos
+TIRED_MAX = 12           # o máximo que perde por aparecer sempre
+POSTED_PENALTY = 25      # já foi postado (ou está na fila) nos últimos dias
+POSTED_DAYS = 14
+
+
+def freshness(seen_days: int | None, posted_days_ago: float | None = None) -> float:
+    """Ajuste da nota pela memória do acervo: o inédito sobe, o que volta em toda busca desce
+    e o que já foi postado há pouco desce bastante. Sem isso, as buscas acabam sempre nos mesmos campeões.
+
+    seen_days: em quantos dias diferentes o anúncio apareceu (1 = só hoje).
+    posted_days_ago: dias desde que foi postado ou entrou na fila (None = nunca, ou há mais de POSTED_DAYS)."""
+    days = max(1, seen_days or 1)
+    value = FRESH_BONUS if days == 1 else -min(TIRED_MAX, max(0, days - TIRED_FROM + 1) * 1.5)
+    if posted_days_ago is not None and posted_days_ago < POSTED_DAYS:
+        value -= POSTED_PENALTY * (1 - posted_days_ago / POSTED_DAYS / 2)    # 25 hoje, 12,5 perto de 14 dias
+    return round(value, 1) + 0.0                                              # sem "-0.0"
+
+
+def freshness_label(seen_days: int | None, posted_days_ago: float | None = None) -> str:
+    if posted_days_ago is not None and posted_days_ago < POSTED_DAYS:
+        days = int(posted_days_ago)
+        return "Na fila ou postado hoje" if days == 0 else f"Postado há {days} dia{'s' if days > 1 else ''}"
+    days = max(1, seen_days or 1)
+    return "Novo" if days == 1 else f"Visto em {days} dias"
+
+
 # ---------------------------------------------------------------- nota da oferta (0 a 100)
 
 PRIOR_RATING = 4.3      # nota "média" assumida quando há poucas vendas

@@ -1,6 +1,7 @@
 """Ofertas copiadas "como campanha" (as do dia nos horários livres dos grupos) e a fila organizada por grupo."""
 import json
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from app.models.product import Product
 from app.models.publication import Publication
 from app.models.search import GroupSchedule
@@ -8,6 +9,8 @@ from app.models.telegram import TelegramItem, TelegramSource
 from app.publications import groups
 from app.telegram import service
 from tests.test_publication_flow import env  # noqa: F401  (fixture)
+
+BRASILIA = ZoneInfo("America/Sao_Paulo")
 
 
 def _daily_source(db, **kw):
@@ -28,9 +31,24 @@ def _ready_item(db, source, mid, title, price, original):
     return item, product
 
 
-def test_daily_mode_fills_group_slots_with_best_offer_first(env):
+def _frozen_clock(monkeypatch, at: datetime) -> dict:
+    """Relógio parado em `at` para o serviço do Telegram, a agenda dos grupos e as publicações.
+    Mude clock["t"] para andar no tempo."""
+    import app.publications.groups as pub_groups
+    import app.publications.service as pub_service
+    import app.searches.service as search_service
+    clock = {"t": at}
+    for module in (service, search_service, pub_service, pub_groups):
+        monkeypatch.setattr(module, "now", lambda: clock["t"])
+    return clock
+
+
+def test_daily_mode_fills_group_slots_with_best_offer_first(env, monkeypatch):
     client, Session = env
-    at = datetime.now(timezone.utc)
+    # Meio-dia (Brasília) de hoje, com o relógio parado: o dia tem horários livres para o teste inteiro.
+    # Com o relógio real, depois das 22h sobrava só um horário até a meia-noite e o teste falhava.
+    at = datetime.now(BRASILIA).replace(hour=12, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    clock = _frozen_clock(monkeypatch, at)
     with Session() as db:
         db.add(GroupSchedule(group_name="Ofertas", start_hour=0, end_hour=24, max_per_day=2, gap_minutes=30))
         source = _daily_source(db)
@@ -49,7 +67,8 @@ def test_daily_mode_fills_group_slots_with_best_offer_first(env):
         assert best.status == "queued" and "Ofertas" in best.detail
 
         assert service.dispatch_daily(db, at) == 0                       # próximo horário do grupo ainda não chegou
-        assert service.dispatch_daily(db, at + timedelta(minutes=25)) == 1   # 30 min do grupo, criada 10 min antes
+        clock["t"] = at + timedelta(minutes=25)
+        assert service.dispatch_daily(db, clock["t"]) == 1   # 30 min do grupo, criada 10 min antes
         db.commit()
         nxt = db.query(Publication).filter(Publication.product_id == mid_p.id, Publication.group_name == "Ofertas").one()
         assert nxt.status == "scheduled" and service.as_utc(nxt.scheduled_at) >= at + timedelta(minutes=29)
@@ -57,7 +76,8 @@ def test_daily_mode_fills_group_slots_with_best_offer_first(env):
         assert mid.status == "ready" and "Esperando horário em: VIP" in mid.detail
 
         # Limite do grupo Ofertas (2 por dia) atingido: a fraca só pode ir para o VIP.
-        service.dispatch_daily(db, at + timedelta(minutes=55))
+        clock["t"] = at + timedelta(minutes=55)
+        service.dispatch_daily(db, clock["t"])
         db.commit()
         assert not db.query(Publication).filter(Publication.product_id == weak.product_id, Publication.group_name == "Ofertas").count()
 

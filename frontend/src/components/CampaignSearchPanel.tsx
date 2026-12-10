@@ -427,6 +427,10 @@ export default function CampaignSearchPanel({campaignId, defaults, niches = [], 
                 {r.in_campaign && <Chip size="small" color="success" label="Já na campanha"/>}
                 {r.similar_in_campaign && <Chip size="small" color="warning" variant="outlined" label="Parecido com um já na campanha"/>}
                 {r.matched && r.cheapest && <Chip size="small" color="success" variant="outlined" label="Menor preço entre os parecidos"/>}
+                {r.matched && r.freshness && (r.fresh_points ?? 0) !== 0 && <Chip size="small" variant="outlined"
+                  color={(r.fresh_points ?? 0) > 0 ? 'info' : 'default'} label={r.freshness}
+                  title={(r.fresh_points ?? 0) > 0 ? 'Apareceu hoje pela primeira vez: sobe na ordem e nos melhores.'
+                    : 'Já apareceu antes ou foi postado há pouco: desce na ordem e nos melhores.'}/>}
                 {grouped && r.matched && r.group_best && (r.group_size ?? 1) > 1 && <Chip size="small" clickable color="info" variant={open.includes(groupOf(r)) ? 'filled' : 'outlined'}
                   label={open.includes(groupOf(r)) ? 'Ocultar parecidos' : `+${(r.group_size ?? 1) - 1} parecido(s)`} onClick={() => toggleGroup(groupOf(r))}/>}
                 {grouped && r.matched && r.group_best === false && <Chip size="small" variant="outlined" label="Parecido"/>}

@@ -20,7 +20,7 @@ type Thermo = {low: number | null; high: number | null; avg: number | null; poin
 type RadarOffer = {listing_id: number; external_id: string; title: string; url: string; image_url: string; price: number | null;
   original_price: number | null; price_note: string; regular_price: number | null; discount_pct: number | null; rating: number | null;
   sold: number | null; official_store: boolean; fulfillment: boolean; free_shipping: boolean; seller: string; score: number; rank: number;
-  niches: string[]; group_size: number; thermometer: Thermo};
+  niches: string[]; group_size: number; thermometer: Thermo; freshness?: string};
 type Status = {date: string; total: number; waiting: number; done: number; failed: number};
 type Settings = {enabled: boolean; start_hour: number; niche_ids: number[]; sources: string[]; trust: 'off' | 'basic' | 'high';
   last_run_date: string | null; status: Status};
@@ -254,6 +254,8 @@ export default function RadarPage() {
               <Tooltip title={v.hint}><Chip size="small" color={v.color} variant={t.verdict === 'normal' || t.verdict === 'short_history' ? 'outlined' : 'filled'} label={v.label}/></Tooltip>
               {t.changes.filter(c => !c.startsWith('O "De"')).map(c => <Chip key={c} size="small" variant="outlined"
                 color={c.startsWith('Baixou') ? 'success' : c.startsWith('Subiu') ? 'warning' : 'default'} label={c}/>)}
+              {o.freshness && o.freshness !== 'Novo' && <Tooltip title="Aparece em muitas buscas ou já foi postado há pouco: perde posições.">
+                <Chip size="small" variant="outlined" label={o.freshness}/></Tooltip>}
             </Stack>
             <Typography fontWeight={650} fontSize={14.5} sx={{display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden'}}>
               <a href={o.url} target="_blank" rel="noreferrer" style={{color: 'inherit'}}>{o.title}</a></Typography>

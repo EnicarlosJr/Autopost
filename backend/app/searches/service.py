@@ -131,6 +131,24 @@ def pages_for(term: str, pages: int = OFFERS_PAGES) -> list[dict]:
     return [{"term": term, "url": search_url(term)}]
 
 
+# Frentes de busca: cada busca lê um pedaço diferente dos resultados da mesma palavra. A 1ª página por
+# relevância é quase sempre igual (os campeões de venda); as outras trazem anúncios que o acervo ainda não viu.
+# Mesmo padrão de endereço das listas escolares (_OrderId_PRICE_ASC) e da paginação do site (_Desde_N, 48 por página).
+SEARCH_FRONTS = [("", ""), ("_Desde_49_NoIndex_True", "página 2"), ("_OrderId_PRICE_ASC_NoIndex_True", "menor preço"),
+                 ("_Desde_97_NoIndex_True", "página 3")]
+
+
+def front_pages(term: str, turn: int) -> list[dict]:
+    """Páginas de um termo na vez `turn`: palavra simples gira entre as frentes; ofertas e links não mudam."""
+    pages = pages_for(term)
+    if is_offers(term) or is_ml_url(term) or len(pages) != 1:
+        return pages
+    suffix, label = SEARCH_FRONTS[turn % len(SEARCH_FRONTS)]
+    if not suffix:
+        return pages
+    return [{"term": pages[0]["term"], "url": pages[0]["url"] + suffix, "front": label}]
+
+
 # ---------------------------------------------------------------- filtros e nota
 
 def discount_of(price: float | None, original: float | None) -> int | None:
@@ -249,6 +267,9 @@ def upsert_listing(db: Session, item: dict, *, search_id: int | None = None,
     if re.fullmatch(r"MLB\d+", catalog):
         listing.catalog_product_id = catalog   # produto de catálogo: lojas diferentes do mesmo produto
     listing.last_seen_at = now()
+    today = listing.last_seen_at.astimezone(local_zone()).date()
+    if listing.seen_on != today:                      # conta um por dia, mesmo lido em várias buscas
+        listing.seen_on, listing.seen_days = today, (listing.seen_days or 0) + 1
     db.flush()
     history = _record_price(db, listing)
     listing.min_price_30d = history.lowest

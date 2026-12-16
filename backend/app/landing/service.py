@@ -8,7 +8,7 @@ import time
 import unicodedata
 import zipfile
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 MAX_ZIP_BYTES = 40 * 1024 * 1024     # o .zip enviado
 MAX_TOTAL_BYTES = 60 * 1024 * 1024   # tudo descompactado
@@ -119,6 +119,19 @@ def new_event_id(kind: str) -> str:
 
 
 _EVENT_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
+
+
+def clean_utm(value: str | None, limit: int = 160) -> str:
+    """UTM legível: desfaz a codificação (dupla, às vezes: "%5BB92%5D+LEAD" → "[B92] LEAD") e descarta
+    macro da Meta que não foi preenchida ("{{campaign.name}}", quando alguém abre o link do anúncio fora dele)."""
+    text = (value or "").strip()
+    for _ in range(2):
+        if "%" not in text and "+" not in text:
+            break
+        text = unquote_plus(text).strip()
+    if "{{" in text or "}}" in text:
+        return ""
+    return text[:limit]
 
 
 def clean_event_id(value: str | None, kind: str) -> str:

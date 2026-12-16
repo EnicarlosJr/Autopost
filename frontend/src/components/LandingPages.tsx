@@ -57,7 +57,8 @@ function PageDialog({draft, onClose, onSaved, onError}: {draft: Draft | null; on
         onChange={e => set({invite_url: e.target.value})} helperText="Vazio: usa o link chat.whatsapp.com que está na página"/></Grid>
       <Grid item xs={12}><Typography fontWeight={700} mt={1}>Meta (Pixel e API de Conversões)</Typography></Grid>
       <Grid item xs={12} md={4}><TextField fullWidth label="ID do Pixel (conjunto de dados)" value={value.pixel_id} inputProps={{inputMode: 'numeric'}}
-        onChange={e => set({pixel_id: e.target.value.replace(/\D/g, '')})}/></Grid>
+        onChange={e => set({pixel_id: e.target.value.replace(/\D/g, '')})}
+        helperText="Se o Pixel tem lista de permissão de domínios, inclua o domínio desta página"/></Grid>
       <Grid item xs={12} md={8}><TextField fullWidth type="password" autoComplete="off" label="Token da API de Conversões" value={value.capi_token}
         onChange={e => set({capi_token: e.target.value})}
         helperText={value.has_capi_token ? 'Já salvo. Deixe vazio para manter; digite "-" para apagar.' : 'Gerenciador de Eventos > seu Pixel > Configurações > Gerar token de acesso'}/></Grid>
@@ -98,6 +99,11 @@ function StatsDialog({page, onClose}: {page: Page | null; onClose: () => void}) 
           {t.meta_error > 0 && <Chip color="error" label={`${t.meta_error} com erro na Meta`}/>}
         </Stack>
         {stats!.meta_errors.map((m, i) => <Alert key={i} severity="error" sx={{mb: 1}}>{m}</Alert>)}
+        {page.pixel_id && !page.has_capi_token && t.meta_ad_click > 0 && <Alert severity="warning" sx={{mb: 2}}>
+          Sem o token da API de Conversões, a Meta só fica sabendo destes cliques pelo Pixel do navegador, que bloqueadores e
+          o navegador do Instagram costumam barrar. Se o Gerenciador de Anúncios mostra menos resultados que esta tela, confira
+          em Gerenciador de Eventos &gt; seu Pixel &gt; Configurações &gt; <b>Permissões de tráfego</b> se o domínio desta página
+          está na lista de permissão, e salve o token da API de Conversões em Editar.</Alert>}
         <Typography fontWeight={700} mb={.5}>Por origem</Typography>
         {stats!.by_source.length ? <Table size="small" sx={{mb: 2}}><TableHead><TableRow><TableCell>Origem (utm_source)</TableCell><TableCell>Campanha</TableCell>
           <TableCell align="right">Visitas</TableCell><TableCell align="right">Cliques</TableCell><TableCell align="right">Conversão</TableCell></TableRow></TableHead>

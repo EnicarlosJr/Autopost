@@ -98,6 +98,14 @@ def test_page_view_click_and_conversions_api(env, monkeypatch):
     assert public_client.get("/grupo/casa/").status_code == 404
 
 
+def test_clean_utm_decodes_and_drops_empty_macros():
+    assert service.clean_utm("%5BB92%5D+LEAD+-+Grupo+Casa+-+Dez26") == "[B92] LEAD - Grupo Casa - Dez26"
+    assert service.clean_utm("%255BB92%255D+LEAD") == "[B92] LEAD"           # codificado duas vezes
+    assert service.clean_utm("[B92] LEAD - Grupo Casa - Dez26") == "[B92] LEAD - Grupo Casa - Dez26"
+    assert service.clean_utm("{{campaign.name}}") == "" and service.clean_utm(None) == ""
+    assert service.clean_utm("x" * 300, 120) == "x" * 120
+
+
 def test_page_validation(env):
     client, _ = env
     assert client.post("/api/landing-pages", json={"slug": "x"}).status_code == 422

@@ -70,7 +70,7 @@ def _record(db: Session, page: LandingPage, request: Request, kind: str, event_i
             event_name: str) -> LandingEvent:
     q = request.query_params
     row = LandingEvent(page_id=page.id, kind=kind, event_id=event_id, from_meta_ad=bool(q.get("fbclid")),
-                       **{k: (q.get(k) or "")[:120 if k in ("utm_source", "utm_medium") else 160] for k in UTM})
+                       **{k: service.clean_utm(q.get(k), 120 if k in ("utm_source", "utm_medium") else 160) for k in UTM})
     db.add(row)
     db.flush()
     if page.pixel_id and page.capi_token:
